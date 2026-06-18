@@ -1,42 +1,44 @@
-package gobin
+package language
 
 import (
 	"context"
-	"strings"
 
 	"github.com/quay/claircore"
 	"github.com/quay/claircore/indexer"
 )
 
+var _ indexer.Coalescer = (*coalescer)(nil)
+
 type coalescer struct{}
 
-func (c *coalescer) Coalesce(ctx context.Context, ls []*indexer.LayerArtifacts) (*claircore.IndexReport, error) {
+func NewCoalescer(_ context.Context) (indexer.Coalescer, error) {
+	return &coalescer{}, nil
+}
+
+func (c *coalescer) Coalesce(_ context.Context, ls []*indexer.LayerArtifacts) (*claircore.IndexReport, error) {
 	ir := &claircore.IndexReport{
 		Environments: map[string][]*claircore.Environment{},
 		Packages:     map[string]*claircore.Package{},
 		Repositories: map[string]*claircore.Repository{},
 	}
 	for _, l := range ls {
-		var rid string
-		for _, r := range l.Repos {
-			// Magic strings copied out of the osv package.
-			if r.Name != `go` || r.URI != `https://pkg.go.dev/` {
-				continue
-			}
-			rid = r.ID
+		// If we didn't find at least one repo in this layer,
+		// there's no point in searching for packages.
+		if len(l.Repos) == 0 {
+			continue
+		}
+		rs := make([]string, len(l.Repos))
+		for i, r := range l.Repos {
+			rs[i] = r.ID
 			ir.Repositories[r.ID] = r
-			break
 		}
 		for _, pkg := range l.Pkgs {
-			if !strings.HasPrefix(pkg.PackageDB, "go:") {
-				continue
-			}
 			ir.Packages[pkg.ID] = pkg
 			ir.Environments[pkg.ID] = []*claircore.Environment{
 				{
 					PackageDB:     pkg.PackageDB,
 					IntroducedIn:  l.Hash,
-					RepositoryIDs: []string{rid},
+					RepositoryIDs: rs,
 				},
 			}
 		}
