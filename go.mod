@@ -6,7 +6,7 @@ require (
 	github.com/CycloneDX/cyclonedx-go v0.12.0
 	github.com/Masterminds/semver v1.5.0
 	github.com/cespare/xxhash/v2 v2.3.0
-	github.com/doug-martin/goqu/v8 v8.6.0
+	github.com/doug-martin/goqu/v9 v9.19.0
 	github.com/google/cel-go v0.31.0
 	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
