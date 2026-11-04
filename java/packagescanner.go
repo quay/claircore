@@ -77,7 +77,7 @@ type Scanner struct {
 func (*Scanner) Name() string { return "java" }
 
 // Version implements scanner.VersionedScanner.
-func (*Scanner) Version() string { return "12" }
+func (*Scanner) Version() string { return "13" }
 
 // Kind implements scanner.VersionedScanner.
 func (*Scanner) Kind() string { return "package" }
@@ -278,6 +278,10 @@ func (s *Scanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircor
 			pkg.Filepath = p
 			if i.Kind == jar.SourceSBOM {
 				hint := url.Values{}
+				// type selects the product CPE repository. Maven and npm do not share one.
+				if i.PURLType != "" {
+					hint.Set("type", i.PURLType)
+				}
 				for _, w := range i.CPEs {
 					hint.Add("cpe", w.String())
 				}
