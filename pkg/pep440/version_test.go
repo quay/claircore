@@ -64,6 +64,66 @@ func TestSimple(t *testing.T) {
 			Err:  false,
 			Want: Version{Release: []int{2022, 12, 7}},
 		},
+		{
+			Name: "Alpha Spelled Out",
+			In:   "1.0alpha1",
+			Err:  false,
+			Want: Version{
+				Release: []int{1, 0},
+				Pre: struct {
+					Label string
+					N     int
+				}{
+					Label: "a",
+					N:     1,
+				},
+			},
+		},
+		{
+			Name: "Beta Spelled Out",
+			In:   "5.0.0-beta.2",
+			Err:  false,
+			Want: Version{
+				Release: []int{5, 0, 0},
+				Pre: struct {
+					Label string
+					N     int
+				}{
+					Label: "b",
+					N:     2,
+				},
+			},
+		},
+		{
+			Name: "Preview Spelled Out",
+			In:   "1.0preview3",
+			Err:  false,
+			Want: Version{
+				Release: []int{1, 0},
+				Pre: struct {
+					Label string
+					N     int
+				}{
+					Label: "rc",
+					N:     3,
+				},
+			},
+		},
+		{
+			Name: "Pre Not Preview",
+			In:   "1.0pre4",
+			Err:  false,
+			Want: Version{
+				Release: []int{1, 0},
+				Pre: struct {
+					Label string
+					N     int
+				}{
+					Label: "rc",
+					N:     4,
+				},
+			},
+		},
 	}
 
 	for _, tc := range tt {
