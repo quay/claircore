@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/quay/claircore"
+	"github.com/quay/claircore/alma"
 	"github.com/quay/claircore/alpine"
 	"github.com/quay/claircore/aws"
 	"github.com/quay/claircore/debian"
@@ -23,6 +24,15 @@ import (
 // Helper for keeping the default configuration.
 func noopConfigure(_ any) error {
 	return nil
+}
+
+func TestAlma(t *testing.T) {
+	ctx := test.Logging(t)
+	set, err := alma.UpdaterSet(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runUpdaterSet(t, set)
 }
 
 func TestAWS(t *testing.T) {
