@@ -111,9 +111,9 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 		return nil, fmt.Errorf("java/bom: missing dependencies of root component %q", root.BOMRef)
 	}
 
-	// Product frameworks (scope excluded, with a CPE) attribute Maven purls
-	// through their provides lists. A document with none of those keeps the
-	// single root CPE on each direct dependency.
+	// A package starts with the root CPE. An excluded framework's provides
+	// entry replaces that list with the framework CPE. A package named by
+	// more than one framework keeps each framework CPE.
 	//
 	// The result is a flat list of packages. A nested component becomes its
 	// own package. The parent link is used once, to copy that parent's CPEs
@@ -136,27 +136,32 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 		frameworks[cm.BOMRef] = wfns
 	}
 	var rootWFNs []cpe.WFN
-	attr := map[string][]cpe.WFN{}
-	if len(frameworks) == 0 {
-		if root.CPE == "" {
-			return nil, ErrNoProduct
-		}
+	if root.CPE != "" {
 		wfn, err := cpe.Unbind(root.CPE)
 		if err != nil {
 			return nil, fmt.Errorf("java/bom: root component %q: %w", root.BOMRef, err)
 		}
 		rootWFNs = []cpe.WFN{wfn}
-	} else {
-		for i := range deps {
-			d := &deps[i]
-			wfns, ok := frameworks[d.Ref]
-			if !ok || d.Provides == nil {
-				continue
-			}
-			for _, ref := range *d.Provides {
-				attr[ref] = appendWFNs(attr[ref], wfns)
-			}
+	}
+	attr := map[string][]cpe.WFN{}
+	for i := range deps {
+		d := &deps[i]
+		wfns, ok := frameworks[d.Ref]
+		if !ok || d.Provides == nil {
+			continue
 		}
+		for _, ref := range *d.Provides {
+			attr[ref] = appendWFNs(attr[ref], wfns)
+		}
+	}
+	if len(frameworks) == 0 && len(rootWFNs) == 0 {
+		return nil, ErrNoProduct
+	}
+	cpesFor := func(ref string) []cpe.WFN {
+		if wfns, ok := attr[ref]; ok {
+			return wfns
+		}
+		return rootWFNs
 	}
 
 	seq := func(yield func(Package, error) bool) {
@@ -261,32 +266,16 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 			}
 			return true
 		}
-		// Record direct dependencies first and remember the CPEs for each
+		// Record top-level components first and remember the CPEs for each
 		// bom-ref. A component that is also nested keeps the top-level
 		// copy's path, hash, and CPEs. This pass does not read children.
-		if len(frameworks) == 0 {
-			dep := &deps[depidx]
-			if dep.Dependencies != nil {
-				for _, ref := range *dep.Dependencies {
-					cm := c[ref]
-					if cm == nil && !strings.HasPrefix(ref, `pkg:maven/`) {
-						skip.Add(ref)
-						continue
-					}
-					if !record(cm, rootWFNs) {
-						return
-					}
-				}
+		for i := range cmps {
+			cm := &cmps[i]
+			if cm.BOMRef == root.BOMRef || excludedFramework(cm) {
+				continue
 			}
-		} else {
-			for i := range cmps {
-				cm := &cmps[i]
-				if cm.BOMRef == root.BOMRef || excludedFramework(cm) {
-					continue
-				}
-				if !record(cm, attr[cm.BOMRef]) {
-					return
-				}
+			if !record(cm, cpesFor(cm.BOMRef)) {
+				return
 			}
 		}
 		// The same bom-ref can appear twice. The top-level copy is the package
@@ -318,11 +307,10 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 		for i := range cmps {
 			cm := &cmps[i]
 			cpes, recorded := cpesOf[cm.BOMRef]
-			// A top-level component with no bom-ref was recorded on the
-			// framework path and has no cpesOf entry. Its children use the
-			// CPEs passed to record.
-			if !recorded && cm.BOMRef == "" && len(frameworks) != 0 && cm.BOMRef != root.BOMRef && !excludedFramework(cm) {
-				cpes, recorded = attr[cm.BOMRef], true
+			// A top-level component with no bom-ref keeps no cpesOf entry.
+			// Its children use the CPEs passed to record.
+			if !recorded && cm.BOMRef == "" && cm.BOMRef != root.BOMRef && !excludedFramework(cm) {
+				cpes, recorded = cpesFor(cm.BOMRef), true
 			}
 			if !nested(cm, cpes, recorded) {
 				return

@@ -236,6 +236,57 @@ func TestProvidesMultipleProducts(t *testing.T) {
 	}
 }
 
+func TestRootCPEYieldsToFramework(t *testing.T) {
+	ctx := test.Logging(t)
+	f, err := os.Open("testdata/eap-xp.cdx.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	format, err := FormatFromName(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seq, err := LoadCDX(ctx, f, format)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eap := cpe.MustUnbind("cpe:/a:redhat:jboss_enterprise_application_platform:8.1").String()
+	xp := cpe.MustUnbind("cpe:/a:redhat:jboss_enterprise_application_platform_xp:6.0").String()
+	got := map[string][]string{}
+	for p, err := range seq {
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := p.PURL.Namespace + ":" + p.PURL.Name
+		if _, ok := got[name]; ok {
+			t.Fatalf("duplicate %s", name)
+		}
+		for _, w := range p.CPEs {
+			got[name] = append(got[name], w.String())
+		}
+		if _, ok := got[name]; !ok {
+			got[name] = nil
+		}
+	}
+	want := map[string][]string{
+		"org.jboss.eap:wildfly-ee": []string{eap},
+		"org.jboss.eap:parent":     []string{eap},
+		"org.jboss.eap:child":      []string{eap},
+		"at.yawk.lz4:lz4-java":     []string{xp},
+		"org.jboss.eap:xp-parent":  []string{xp},
+		"org.jboss.eap:xp-child":   []string{xp},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("packages: %v", got)
+	}
+	for name, cpes := range want {
+		if !slices.Equal(got[name], cpes) {
+			t.Errorf("%s: got %v", name, got[name])
+		}
+	}
+}
+
 func TestNestedComponents(t *testing.T) {
 	ctx := test.Logging(t)
 	const doc = `{

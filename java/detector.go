@@ -29,7 +29,7 @@ type Detector struct{}
 func (*Detector) Name() string { return "java" }
 
 // Version implements [indexer.VersionedScanner].
-func (*Detector) Version() string { return "1" }
+func (*Detector) Version() string { return "2" }
 
 // Kind implements [indexer.VersionedScanner].
 func (*Detector) Kind() string { return "repository" }
