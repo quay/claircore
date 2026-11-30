@@ -1,6 +1,7 @@
 package rpm
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -223,5 +224,57 @@ func TestLayerDoesNotExist(t *testing.T) {
 	_, err = s.Scan(ctx, l)
 	if err == nil {
 		t.Error("expected an error")
+	}
+}
+
+func TestEmptyBDB(t *testing.T) {
+	b, err := os.ReadFile("../internal/rpm/bdb/testdata/empty.Packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, malformed := range map[string]bool{"empty": false, "malformed": true} {
+		t.Run(name, func(t *testing.T) {
+			ctx := test.Logging(t)
+			root := t.TempDir()
+			dir := filepath.Join(root, "root", ".rpmdb")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			data := bytes.Clone(b)
+			if malformed {
+				// A zero header with nonzero data must not be ignored.
+				data[2*4096-1] = 1
+			}
+			if err := os.WriteFile(filepath.Join(dir, "Packages"), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			desc := claircore.LayerDescription{
+				Digest:    test.RandomSHA256Digest(t).String(),
+				URI:       "file://" + filepath.ToSlash(root),
+				MediaType: "application/vnd.claircore.filesystem",
+			}
+			var l claircore.Layer
+			if err := l.Init(ctx, &desc, nil); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := l.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			got, err := new(Scanner).Scan(ctx, &l)
+			if malformed {
+				if err == nil || !strings.Contains(err.Error(), "nonzero data in uninitialized hashpage") {
+					t.Fatalf("error = %v; want malformed bucket error", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 0 {
+				t.Errorf("got %d packages, want 0", len(got))
+			}
+		})
 	}
 }
