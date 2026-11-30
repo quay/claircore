@@ -136,71 +136,70 @@ DO
 	var ref uuid.UUID
 	var enCt int
 
-	err := s.pool.AcquireFunc(ctx, func(conn *pgxpool.Conn) error {
-		start := time.Now()
-		if err := s.pool.QueryRow(ctx, create, name, string(fp)).Scan(&id, &ref); err != nil {
-			return err
-		}
-		updateEnrichmentsCounter.WithLabelValues("create").Add(1)
-		updateEnrichmentsDuration.WithLabelValues("create").Observe(time.Since(start).Seconds())
-		slog.DebugContext(ctx, "update_operation created", "ref", ref)
-		return nil
-	})
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
+		return uuid.Nil, fmt.Errorf("unable to start transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	start := time.Now()
+	if err := tx.QueryRow(ctx, create, name, string(fp)).Scan(&id, &ref); err != nil {
 		return uuid.Nil, fmt.Errorf("failed to create update_operation: %w", err)
 	}
+	updateEnrichmentsCounter.WithLabelValues("create").Add(1)
+	updateEnrichmentsDuration.WithLabelValues("create").Observe(time.Since(start).Seconds())
+	slog.DebugContext(ctx, "update_operation created", "ref", ref)
 
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var err error
-		var batch pgx.Batch
-		flush := func() (err error) {
-			err = tx.SendBatch(ctx, &batch).Close()
-			clear(batch.QueuedQueries)
-			batch.QueuedQueries = batch.QueuedQueries[:0]
-			return err
+	var batch pgx.Batch
+	flush := func() (err error) {
+		err = tx.SendBatch(ctx, &batch).Close()
+		clear(batch.QueuedQueries)
+		batch.QueuedQueries = batch.QueuedQueries[:0]
+		return err
+	}
+	start = time.Now()
+
+	it(func(en *driver.EnrichmentRecord, iterErr error) bool {
+		if iterErr != nil {
+			err = iterErr
+			return false
 		}
-		start := time.Now()
+		enCt++
 
-		defer func() {
-			updateEnrichmentsCounter.WithLabelValues("insert_batch").Add(1)
-			updateEnrichmentsDuration.WithLabelValues("insert_batch").Observe(time.Since(start).Seconds())
-		}()
-		it(func(en *driver.EnrichmentRecord, iterErr error) bool {
-			if iterErr != nil {
-				err = iterErr
+		// Periodically refresh planner statistics during bulk inserts to avoid stalls
+		if enCt%analyzeEveryNRecords == 0 {
+			if _, analyzeErr := s.pool.Exec(ctx, "ANALYZE enrichment"); analyzeErr != nil {
+				slog.WarnContext(ctx, "failed to analyze enrichment table during processing",
+					"record_count", enCt,
+					"reason", analyzeErr)
+			}
+		}
+
+		hashKind, hash := hashEnrichment(en)
+		batch.Queue(insert, hashKind, hash, name, en.Tags, en.Enrichment)
+		batch.Queue(assoc, hashKind, hash, name, id)
+
+		if ct := batch.Len(); ct > batchFlushThreshold {
+			if err = flush(); err != nil {
+				err = fmt.Errorf("failed batching: %w", err)
 				return false
 			}
-			enCt++
-
-			// Periodically refresh planner statistics during bulk inserts to avoid stalls
-			if enCt%analyzeEveryNRecords == 0 {
-				if _, analyzeErr := s.pool.Exec(ctx, "ANALYZE enrichment"); analyzeErr != nil {
-					slog.WarnContext(ctx, "failed to analyze enrichment table during processing",
-						"record_count", enCt,
-						"reason", analyzeErr)
-				}
-			}
-
-			hashKind, hash := hashEnrichment(en)
-			batch.Queue(insert, hashKind, hash, name, en.Tags, en.Enrichment)
-			batch.Queue(assoc, hashKind, hash, name, id)
-
-			if ct := batch.Len(); ct > batchFlushThreshold {
-				if err = flush(); err != nil {
-					err = fmt.Errorf("failed batching: %w", err)
-					return false
-				}
-			}
-
-			return true
-		})
-		if err != nil {
-			return fmt.Errorf("iterating on enrichments: %w", err)
 		}
-		return flush()
+
+		return true
 	})
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("failed batch enrichment insert: %w", err)
+		return uuid.Nil, fmt.Errorf("iterating on enrichments: %w", err)
+	}
+	if err := flush(); err != nil {
+		return uuid.Nil, fmt.Errorf("failed to flush enrichment batch: %w", err)
+	}
+
+	updateEnrichmentsCounter.WithLabelValues("insert_batch").Add(1)
+	updateEnrichmentsDuration.WithLabelValues("insert_batch").Observe(time.Since(start).Seconds())
+
+	if err := tx.Commit(ctx); err != nil {
+		return uuid.Nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
 	if _, err = s.pool.Exec(ctx, "ANALYZE enrichment"); err != nil {
