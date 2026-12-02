@@ -56,29 +56,36 @@ func ParsePURL(ctx context.Context, purl packageurl.PackageURL) ([]*claircore.In
 	}, nil
 }
 
-// DistributionFromPURL converts a PURL string to a *claircore.Distribution.
-// distro strings are expected to be in the form "alpine-<version>".
+// distoToDistribution converts a distro qualifier to a *claircore.Distribution.
+// Qualifiers are usually "<name>-<version>" (for example "alpine-3.20" or
+// "Alpine Linux-3.18"). A bare version such as "3.20.10" is accepted too:
+// only the version segment selects the distribution, and a patch component
+// is ignored. An empty or unparseable version returns nil.
 // The distro format is discussed here: https://github.com/package-url/purl-spec/issues/423
 func distoToDistribution(distro string) *claircore.Distribution {
-	// split the distro string into name and version
-	d := strings.Split(distro, "-")
-	if d[1] == edgeDist.VersionID {
+	// Split into name and version. A qualifier with no hyphen is treated as
+	// a bare version.
+	_, version, ok := strings.Cut(distro, "-")
+	if !ok {
+		version = distro
+	}
+	if version == edgeDist.VersionID {
 		return edgeDist
 	}
-	v := strings.Split(d[1], ".")
-	if len(v) < 2 {
-		// There are some cases where the version is 3 parts but the patch doesn't
-		// influence addressability so we can ignore it.
+	// There are some cases where the version is 3 parts, but the patch doesn't
+	// influence addressability so we can ignore it.
+	majStr, rest, ok := strings.Cut(version, ".")
+	if !ok {
 		return nil
 	}
-	maj, err := strconv.Atoi(v[0])
+	minStr, _, _ := strings.Cut(rest, ".")
+	maj, err := strconv.Atoi(majStr)
 	if err != nil {
 		return nil
 	}
-	min, err := strconv.Atoi(v[1])
+	min, err := strconv.Atoi(minStr)
 	if err != nil {
 		return nil
 	}
-	dist := stableRelease{maj, min}.Distribution()
-	return dist
+	return stableRelease{maj, min}.Distribution()
 }
