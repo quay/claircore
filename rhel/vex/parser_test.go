@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -358,11 +359,12 @@ func TestParse(t *testing.T) {
 	}
 
 	testcases := []struct {
-		name             string
-		filenames        []string
-		expectedVulns    int
-		expectedDeleted  int
-		expectedAncestry int
+		name                 string
+		filenames            []string
+		expectedVulns        int
+		expectedDeleted      int
+		expectedAncestry     int
+		expectedPackageKinds map[string]types.PackageKind
 	}{
 		{
 			name: "five_advisories_four_deletions",
@@ -420,6 +422,10 @@ func TestParse(t *testing.T) {
 			filenames:       []string{"testdata/cve-2024-24786-bad-rpmmod.json"},
 			expectedVulns:   2,
 			expectedDeleted: 0,
+			expectedPackageKinds: map[string]types.PackageKind{
+				"cri-tools": types.BinaryPackage,
+				"good-pkg":  types.BinaryPackage,
+			},
 		},
 	}
 
@@ -471,6 +477,21 @@ func TestParse(t *testing.T) {
 			if len(deleted) != tc.expectedDeleted {
 				t.Fatalf("expected %d deleted but got %d", tc.expectedDeleted, len(deleted))
 			}
+			for name, wantKind := range tc.expectedPackageKinds {
+				var found bool
+				for _, v := range vulns {
+					if v.Package == nil || v.Package.Name != name {
+						continue
+					}
+					found = true
+					if v.Package.Kind != wantKind {
+						t.Errorf("%s Package.Kind: got %q, want %q", name, v.Package.Kind, wantKind)
+					}
+				}
+				if !found {
+					t.Errorf("missing vulnerability record for package %q", name)
+				}
+			}
 			if tc.expectedAncestry > 0 {
 				var ancestryCount int
 				for _, v := range vulns {
@@ -493,6 +514,113 @@ func TestParse(t *testing.T) {
 				if v.Invert && v.Package != nil && v.Package.Kind != types.AncestryPackage {
 					t.Errorf("RPM known_not_affected should be skipped, got invert vuln for %q kind %q", v.Package.Name, v.Package.Kind)
 				}
+			}
+		})
+	}
+}
+
+func TestParseKnownAffectedRPMKind(t *testing.T) {
+	t.Parallel()
+	// Red Hat identifies source RPMs with arch=src; an omitted arch covers
+	// binary RPMs across architectures. The upstream qualifier names the source
+	// package without changing the binary package's identity.
+	// https://github.com/RedHatProductSecurity/security-data-guidelines/blob/main/docs/purl.md#identifying-rpm-packages
+	tests := []struct {
+		name     string
+		purl     string
+		wantName string
+		wantKind types.PackageKind
+	}{
+		{
+			name:     "binary without arch",
+			purl:     "pkg:rpm/redhat/python3-pip-wheel",
+			wantName: "python3-pip-wheel",
+			wantKind: types.BinaryPackage,
+		},
+		{
+			name:     "binary with upstream",
+			purl:     "pkg:rpm/redhat/python3-pip-wheel?upstream=python-pip",
+			wantName: "python3-pip-wheel",
+			wantKind: types.BinaryPackage,
+		},
+		{
+			name:     "binary noarch",
+			purl:     "pkg:rpm/redhat/python3-pip-wheel?arch=noarch",
+			wantName: "python3-pip-wheel",
+			wantKind: types.BinaryPackage,
+		},
+		{
+			name:     "source src",
+			purl:     "pkg:rpm/redhat/python-pip?arch=src",
+			wantName: "python-pip",
+			wantKind: types.SourcePackage,
+		},
+		{
+			name:     "source nosrc",
+			purl:     "pkg:rpm/redhat/python-pip?arch=nosrc",
+			wantName: "python-pip",
+			wantKind: types.SourcePackage,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// This reduced document exercises the public parser without fetching
+			// a live feed. Its only vulnerability status is known_affected.
+			doc := fmt.Sprintf(`{
+				"document": {
+					"category": "csaf_vex",
+					"csaf_version": "2.0",
+					"tracking": {"id": "CVE-2026-13346", "status": "final", "version": "1"}
+				},
+				"product_tree": {
+					"branches": [
+						{
+							"category": "product_version",
+							"name": "RPM component",
+							"product": {
+								"name": "RPM component",
+								"product_id": "component",
+								"product_identification_helper": {"purl": %q}
+							}
+						},
+						{
+							"category": "product_name",
+							"name": "Red Hat Enterprise Linux 10",
+							"product": {
+								"name": "Red Hat Enterprise Linux 10",
+								"product_id": "rhel10",
+								"product_identification_helper": {"cpe": "cpe:/o:redhat:enterprise_linux:10"}
+							}
+						}
+					],
+					"relationships": [{
+						"category": "default_component_of",
+						"full_product_name": {"name": "RPM component in RHEL 10", "product_id": "rhel10:component"},
+						"product_reference": "component",
+						"relates_to_product_reference": "rhel10"
+					}]
+				},
+				"vulnerabilities": [{
+					"cve": "CVE-2026-13346",
+					"product_status": {"known_affected": ["rhel10:component"]}
+				}]
+			}`, tc.purl)
+			vulns, err := NewParser().Parse(test.Logging(t), []byte(doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(vulns) != 1 {
+				t.Fatalf("got %d vulnerability records, want 1", len(vulns))
+			}
+			pkg := vulns[0].Package
+			if pkg == nil {
+				t.Fatal("missing vulnerability package")
+			}
+			if pkg.Name != tc.wantName {
+				t.Errorf("Package.Name: got %q, want %q", pkg.Name, tc.wantName)
+			}
+			if pkg.Kind != tc.wantKind {
+				t.Errorf("Package.Kind: got %q, want %q", pkg.Kind, tc.wantKind)
 			}
 		})
 	}
