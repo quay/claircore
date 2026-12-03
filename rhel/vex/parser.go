@@ -956,6 +956,15 @@ func (c *creator) fixedVulnerabilities(ctx context.Context, v *csaf.Vulnerabilit
 			continue
 		}
 
+		var sev string
+		if sc := st.Score; sc != nil {
+			sev, err = cvssVectorFromScore(sc)
+			if err != nil {
+				log.WarnContext(ctx, "bad score", "reason", err, "found", true)
+				continue
+			}
+		}
+
 		key := st.Key()
 		vuln, created := lookup(key)
 		if created {
@@ -974,11 +983,6 @@ func (c *creator) fixedVulnerabilities(ctx context.Context, v *csaf.Vulnerabilit
 				log.WarnContext(ctx, "bad purl", "reason", err, "purl", st.PURL, "missing", "ModuleName")
 				continue
 			}
-			sev, err := cvssVectorFromScore(st.Score)
-			if err != nil {
-				log.WarnContext(ctx, "bad score", "reason", err, "found", st.Score != nil)
-				continue
-			}
 
 			if err := init(ctx, vuln); err != nil {
 				return nil, err
@@ -990,9 +994,6 @@ func (c *creator) fixedVulnerabilities(ctx context.Context, v *csaf.Vulnerabilit
 				Module: modName,
 			}
 			vuln.Severity = sev
-			if t := st.Threat; t != nil {
-				vuln.NormalizedSeverity = common.NormalizeSeverity(t.Details)
-			}
 			switch st.PURL.Type {
 			case packageurl.TypeRPM:
 				vuln.Repo = c.rc.Get(st.WFN, repoKey)
@@ -1018,6 +1019,13 @@ func (c *creator) fixedVulnerabilities(ctx context.Context, v *csaf.Vulnerabilit
 			}
 
 			commit(key, vuln)
+		} else if vuln.Severity == "" {
+			// Fill in the missing CVSS vector if another architecture of the same package provides one.
+			vuln.Severity = sev
+		}
+		// Keep the first recognized threat rating across architectures.
+		if t := st.Threat; t != nil && vuln.NormalizedSeverity == claircore.Unknown {
+			vuln.NormalizedSeverity = common.NormalizeSeverity(t.Details)
 		}
 		// Maven has no arch check. repository_url and type are not coordinates.
 		if st.PURL.Type == packageurl.TypeMaven {

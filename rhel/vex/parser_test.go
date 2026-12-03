@@ -284,7 +284,7 @@ func TestParseCompare(t *testing.T) {
 					Links:              "https://access.redhat.com/security/cve/CVE-2024-24786 https://bugzilla.redhat.com/show_bug.cgi?id=2268046 https://www.cve.org/CVERecord?id=CVE-2024-24786 https://nvd.nist.gov/vuln/detail/CVE-2024-24786 https://go.dev/cl/569356 https://groups.google.com/g/golang-announce/c/ArQ6CDgtEjY/ https://pkg.go.dev/vuln/GO-2024-2611 https://security.access.redhat.com/data/csaf/v2/vex/2024/cve-2024-24786.json",
 					Severity:           "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
 					NormalizedSeverity: claircore.Medium,
-					Package:            &claircore.Package{Name: "cri-tools", Kind: types.BinaryPackage, Arch: "aarch64"},
+					Package:            &claircore.Package{Name: "cri-tools", Kind: types.BinaryPackage, Arch: "amd64|x86_64|aarch64"},
 					FixedInVersion:     "0:1.29.0-3.1.el9",
 					Repo: &claircore.Repository{
 						Name: "cpe:2.3:a:redhat:openshift:4.16:*:el9:*:*:*:*:*",
@@ -346,6 +346,58 @@ func TestParseCompare(t *testing.T) {
 				t.Error(cmp.Diff(got, tc.expectedVulns, opt))
 			}
 			t.Log(len(got), "vulnerabilities found")
+		})
+	}
+}
+
+func TestParseFixedEntriesWithOptionalScores(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("testdata/cve-2024-24786-simple.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const vector = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H"
+	for _, tc := range []struct {
+		name       string
+		scores     []csaf.Score
+		wantVector string
+		wantArch   string
+		wantImpact claircore.Severity
+	}{
+		{name: "no scores", wantArch: "amd64|x86_64|aarch64", wantImpact: claircore.Medium},
+		{name: "first architecture scored", scores: []csaf.Score{{
+			ProductIDs: []string{"9Base-RHOSE-4.16:cri-tools-0:1.29.0-3.1.el9.x86_64"},
+			CVSSV3:     &csaf.CVSSV3{VectorString: vector, BaseScore: 5.9},
+		}}, wantVector: vector, wantArch: "amd64|x86_64|aarch64", wantImpact: claircore.Medium},
+		{name: "malformed vector", scores: []csaf.Score{{
+			ProductIDs: []string{"9Base-RHOSE-4.16:cri-tools-0:1.29.0-3.1.el9.aarch64"},
+			CVSSV3:     &csaf.CVSSV3{VectorString: "invalid", BaseScore: 5.9},
+		}}, wantArch: "amd64|x86_64", wantImpact: claircore.Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := csaf.Parse(bytes.NewReader(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc.Vulnerabilities[0].Scores = tc.scores
+			data, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := NewParser().Parse(test.Logging(t), data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 {
+				t.Fatalf("got %d vulnerabilities, want 1", len(got))
+			}
+			v := got[0]
+			if v.Package.Name != "cri-tools" || v.Package.Arch != tc.wantArch || v.FixedInVersion != "0:1.29.0-3.1.el9" {
+				t.Errorf("unexpected fixed package: %+v, fixed in %q", v.Package, v.FixedInVersion)
+			}
+			if v.Severity != tc.wantVector || v.NormalizedSeverity != tc.wantImpact {
+				t.Errorf("got severity (%q, %v), want (%q, %v)", v.Severity, v.NormalizedSeverity, tc.wantVector, tc.wantImpact)
+			}
 		})
 	}
 }
