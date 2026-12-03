@@ -94,13 +94,16 @@ func TestParseWebKit(t *testing.T) {
 	}
 	u := updater{dist: &claircore.Distribution{DID: "almalinux", VersionID: "9"}}
 	vulns, err := u.Parse(t.Context(), feed)
-	if err != nil || len(vulns) == 0 {
-		t.Fatalf("expected WebKit findings, got %v, error %v", vulns, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, v := range vulns {
-		if v.Name != "ALSA-2025:3713" || v.Package.Name != "webkit2gtk3" || v.Dist.VersionID != "9" {
-			t.Fatalf("unexpected WebKit advisory or package: %+v (%+v)", v, v.Package)
-		}
+	if len(vulns) != 1 {
+		t.Fatalf("got %d WebKit findings, want 1", len(vulns))
+	}
+	v := vulns[0]
+	if v.Name != "ALSA-2025:3713" || v.Package.Name != "webkit2gtk3" || v.Dist.VersionID != "9" ||
+		v.FixedInVersion != "0:2.48.1-1.el9_5" {
+		t.Fatalf("unexpected WebKit advisory or package: %+v (%+v)", v, v.Package)
 	}
 }
 
