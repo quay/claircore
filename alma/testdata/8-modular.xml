@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ALSA-2022:6443, trimmed to the mariadb RPM, its module, and signing alternatives. -->
+<oval_definitions>
+  <definitions>
+    <definition id="oval:org.almalinux.alsa:def:20226443" class="patch">
+      <metadata>
+        <title>ALSA-2022:6443: mariadb:10.3 security and bug fix update (Moderate)</title>
+        <reference ref_id="ALSA-2022:6443" source="ALSA" ref_url="https://errata.almalinux.org/8/ALSA-2022-6443.html"/>
+        <advisory><severity>Moderate</severity></advisory>
+      </metadata>
+      <criteria operator="AND">
+        <criterion test_ref="module" comment="Module mariadb:10.3 is enabled"/>
+        <criterion test_ref="mariadb-evr"/>
+        <criteria operator="OR">
+          <criterion test_ref="mariadb-key-1"/>
+          <criterion test_ref="mariadb-key-2"/>
+        </criteria>
+      </criteria>
+    </definition>
+  </definitions>
+  <tests>
+    <textfilecontent54_test id="module" check="all"><object object_ref="module-file"/><state state_ref="enabled"/></textfilecontent54_test>
+    <rpminfo_test id="mariadb-evr" check="at least one"><object object_ref="mariadb"/><state state_ref="evr"/></rpminfo_test>
+    <rpminfo_test id="mariadb-key-1" check="at least one"><object object_ref="mariadb"/><state state_ref="key-1"/></rpminfo_test>
+    <rpminfo_test id="mariadb-key-2" check="at least one"><object object_ref="mariadb"/><state state_ref="key-2"/></rpminfo_test>
+  </tests>
+  <objects>
+    <textfilecontent54_object id="module-file">
+      <filepath datatype="string">/etc/dnf/modules.d/mariadb.module</filepath>
+      <pattern operation="pattern match">\[mariadb\][\w\W]*</pattern>
+      <instance datatype="int">1</instance>
+    </textfilecontent54_object>
+    <rpminfo_object id="mariadb"><name>mariadb</name></rpminfo_object>
+  </objects>
+  <states>
+    <textfilecontent54_state id="enabled">
+      <text operation="pattern match">\nstream\s*=\s*10\.3\b[\w\W]*\nstate\s*=\s*(enabled|1|true)|\nstate\s*=\s*(enabled|1|true)[\w\W]*\nstream\s*=\s*10\.3\b</text>
+    </textfilecontent54_state>
+    <rpminfo_state id="evr">
+      <arch operation="pattern match">aarch64|ppc64le|s390x|x86_64</arch>
+      <evr operation="less than">3:10.3.35-1.module_el8.6.0+3265+230ed96b</evr>
+    </rpminfo_state>
+    <rpminfo_state id="key-1"><signature_keyid operation="equals">51d6647ec21ad6ea</signature_keyid></rpminfo_state>
+    <rpminfo_state id="key-2"><signature_keyid operation="equals">2ae81e8aced7258b</signature_keyid></rpminfo_state>
+  </states>
+</oval_definitions>

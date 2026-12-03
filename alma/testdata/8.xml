@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Trimmed from https://security.almalinux.org/oval/org.almalinux.alsa-8.xml -->
+<oval_definitions>
+  <definitions>
+    <definition id="oval:org.almalinux.alsa:def:20211242" class="patch">
+      <metadata>
+        <title>ALSA-2021:1242: mariadb:10.3 and mariadb-devel:10.3 security update (Important)</title>
+        <reference ref_id="ALSA-2021:1242" source="ALSA" ref_url="https://errata.almalinux.org/8/ALSA-2021-1242.html"/>
+        <advisory><severity>Important</severity></advisory>
+      </metadata>
+      <criteria operator="OR">
+        <criteria operator="AND">
+          <criterion test_ref="server-module" comment="Module mariadb:10.3 is enabled"/>
+          <criteria operator="OR">
+            <criterion test_ref="server-evr"/>
+          </criteria>
+        </criteria>
+        <criteria operator="AND">
+          <criterion test_ref="devel-module" comment="Module mariadb-devel:10.3 is enabled"/>
+          <criteria operator="OR">
+            <criterion test_ref="devel-evr"/>
+          </criteria>
+        </criteria>
+      </criteria>
+    </definition>
+    <definition id="oval:org.almalinux.alba:def:20227667" class="patch"/>
+  </definitions>
+  <tests>
+    <textfilecontent54_test id="server-module" check="all"><object object_ref="server-module-file"/><state state_ref="enabled-10.3"/></textfilecontent54_test>
+    <textfilecontent54_test id="devel-module" check="all"><object object_ref="devel-module-file"/><state state_ref="enabled-10.3"/></textfilecontent54_test>
+    <rpminfo_test id="server-evr" check="at least one"><object object_ref="server"/><state state_ref="evr"/></rpminfo_test>
+    <rpminfo_test id="devel-evr" check="at least one"><object object_ref="devel"/><state state_ref="evr"/></rpminfo_test>
+  </tests>
+  <objects>
+    <textfilecontent54_object id="server-module-file">
+      <filepath>/etc/dnf/modules.d/mariadb.module</filepath>
+      <pattern operation="pattern match">\[mariadb\][\w\W]*</pattern>
+      <instance>1</instance>
+    </textfilecontent54_object>
+    <textfilecontent54_object id="devel-module-file">
+      <filepath>/etc/dnf/modules.d/mariadb-devel.module</filepath>
+      <pattern operation="pattern match">\[mariadb\-devel\][\w\W]*</pattern>
+      <instance>1</instance>
+    </textfilecontent54_object>
+    <rpminfo_object id="server"><name>mariadb</name></rpminfo_object>
+    <rpminfo_object id="devel"><name>mariadb-devel</name></rpminfo_object>
+  </objects>
+  <states>
+    <textfilecontent54_state id="enabled-10.3">
+      <text operation="pattern match">\nstream\s*=\s*10\.3\b[\w\W]*\nstate\s*=\s*(enabled|1|true)|\nstate\s*=\s*(enabled|1|true)[\w\W]*\nstream\s*=\s*10\.3\b</text>
+    </textfilecontent54_state>
+    <rpminfo_state id="evr">
+      <arch operation="pattern match">aarch64|ppc64le|i686|x86_64</arch>
+      <evr operation="less than">3:10.3.28-1.module_el8.3.0+2177+7adc332a</evr>
+    </rpminfo_state>
+  </states>
+</oval_definitions>

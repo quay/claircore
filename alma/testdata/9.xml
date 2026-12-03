@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ALSA-2025:3713, trimmed to webkit2gtk3 and its applicability checks. -->
+<oval_definitions>
+  <definitions>
+    <definition id="oval:org.almalinux.alsa:def:20253713" class="patch">
+      <metadata>
+        <title>ALSA-2025:3713: webkit2gtk3 security update (Important)</title>
+        <reference ref_id="ALSA-2025:3713" source="ALSA" ref_url="https://errata.almalinux.org/9/ALSA-2025-3713.html"/>
+        <advisory><severity>Important</severity></advisory>
+      </metadata>
+      <criteria operator="OR">
+        <criterion test_ref="not-installed"/>
+        <criteria operator="AND">
+          <criterion test_ref="alma-9"/>
+          <criteria operator="AND">
+            <criterion test_ref="webkit-el9-5"/>
+            <criterion test_ref="webkit-el9-6"/>
+            <criterion test_ref="webkit-key"/>
+          </criteria>
+        </criteria>
+      </criteria>
+    </definition>
+  </definitions>
+  <tests>
+    <rpmverifyfile_test id="not-installed" check="none satisfy"><object object_ref="alma-release"/><state state_ref="alma-name"/></rpmverifyfile_test>
+    <rpmverifyfile_test id="alma-9" check="at least one"><object object_ref="alma-release"/><state state_ref="alma-version"/></rpmverifyfile_test>
+    <rpminfo_test id="webkit-el9-5" check="at least one"><object object_ref="webkit"/><state state_ref="el9-5"/></rpminfo_test>
+    <rpminfo_test id="webkit-el9-6" check="at least one"><object object_ref="webkit"/><state state_ref="el9-6"/></rpminfo_test>
+    <rpminfo_test id="webkit-key" check="at least one"><object object_ref="webkit"/><state state_ref="key"/></rpminfo_test>
+  </tests>
+  <objects>
+    <rpmverifyfile_object id="alma-release">
+      <behaviors noconfigfiles="true" noghostfiles="true" nogroup="true" nolinkto="true" nomd5="true" nomode="true" nomtime="true" nordev="true" nosize="true" nouser="true"/>
+      <name operation="pattern match"/>
+      <epoch operation="pattern match"/>
+      <version operation="pattern match"/>
+      <release operation="pattern match"/>
+      <arch operation="pattern match"/>
+      <filepath>/etc/almalinux-release</filepath>
+    </rpmverifyfile_object>
+    <rpminfo_object id="webkit"><name>webkit2gtk3</name></rpminfo_object>
+  </objects>
+  <states>
+    <rpmverifyfile_state id="alma-name">
+      <name operation="pattern match">^almalinux-release</name>
+    </rpmverifyfile_state>
+    <rpmverifyfile_state id="alma-version">
+      <name operation="pattern match">^almalinux-release</name>
+      <version operation="pattern match">^9[^\d]</version>
+    </rpmverifyfile_state>
+    <rpminfo_state id="el9-5">
+      <arch operation="pattern match">ppc64le|s390x|aarch64|i686|x86_64</arch>
+      <evr operation="less than">0:2.48.1-1.el9_5</evr>
+    </rpminfo_state>
+    <rpminfo_state id="el9-6">
+      <arch operation="pattern match">s390x|i686|aarch64|x86_64|ppc64le</arch>
+      <evr operation="less than">0:2.48.1-1.el9_6</evr>
+    </rpminfo_state>
+    <rpminfo_state id="key"><signature_keyid operation="equals">d36cb86cb86b3716</signature_keyid></rpminfo_state>
+  </states>
+</oval_definitions>
