@@ -4,9 +4,12 @@ import (
 	"testing"
 
 	"github.com/quay/claircore"
+	"github.com/quay/claircore/test"
 )
 
 func TestNormalizeSeverity(t *testing.T) {
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	tests := map[string]struct {
 		severity string
 		want     claircore.Severity
@@ -24,6 +27,8 @@ func TestNormalizeSeverity(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
+			_, span := tracer.Start(ctx, t.Name())
+			defer span.End()
 			if got := NormalizeSeverity(test.severity); got != test.want {
 				t.Errorf("NormalizeSeverity(%q) = %q, want %q", test.severity, got, test.want)
 			}

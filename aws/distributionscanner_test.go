@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/quay/claircore/test"
 )
 
 var AL1v201609OSRelease []byte = []byte(`NAME="Amazon Linux AMI"
@@ -71,6 +73,8 @@ BUG_REPORT_URL="https://github.com/amazonlinux/amazon-linux-2023"
 SUPPORT_END="2028-03-01"`)
 
 func TestDistributionScanner(t *testing.T) {
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	table := []struct {
 		name           string
 		release        Release
@@ -116,6 +120,8 @@ func TestDistributionScanner(t *testing.T) {
 	}
 	for _, tt := range table {
 		t.Run(tt.name, func(t *testing.T) {
+			_, span := tracer.Start(ctx, t.Name())
+			defer span.End()
 			dist := parse(bytes.NewBuffer(tt.osRelease))
 			cmpDist := releaseToDist(tt.release)
 			if !cmp.Equal(dist, cmpDist) {

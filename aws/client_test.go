@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
 	"github.com/quay/claircore/test"
 )
 
@@ -37,7 +38,8 @@ func (tc *clientTestcase) Run(ctx context.Context) func(*testing.T) {
 	}
 
 	return func(t *testing.T) {
-		ctx := test.Logging(t)
+		ctx, span := tracer.Start(ctx, t.Name())
+		defer span.End()
 		t.Cleanup(srv.Close)
 
 		err := client.getMirrors(ctx, srv.URL)
@@ -52,7 +54,8 @@ func (tc *clientTestcase) Run(ctx context.Context) func(*testing.T) {
 }
 
 func TestClientGetMirrors(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	tests := []clientTestcase{
 		{
 			Release: AmazonLinux1,

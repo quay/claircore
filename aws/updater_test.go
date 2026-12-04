@@ -7,9 +7,12 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/quay/claircore/aws/internal/alas"
+	"github.com/quay/claircore/test"
 )
 
 func TestVersionString(t *testing.T) {
+	_, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	testcases := []struct {
 		pkg      alas.Package
 		expected string
