@@ -21,9 +21,13 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/quay/claircore/test"
 )
 
 func Test_RepoMD_Parse(t *testing.T) {
+	_, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	path := filepath.Join("testdata", "test_repomd.xml")
 	f, err := os.Open(path)
 	if err != nil {
@@ -42,6 +46,8 @@ func Test_RepoMD_Parse(t *testing.T) {
 }
 
 func Test_RepoMD_GetRepo(t *testing.T) {
+	_, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	tests := []RepoType{PrimaryDB, OtherDB, GroupGZ, Group, FileLists, UpdateInfo}
 
 	path := filepath.Join("testdata", "test_repomd.xml")
@@ -68,6 +74,8 @@ func Test_RepoMD_GetRepo(t *testing.T) {
 }
 
 func Test_RepoMD_FQDN(t *testing.T) {
+	_, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	tests := []struct {
 		repoType     RepoType
 		expectedFQDN string
