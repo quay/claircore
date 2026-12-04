@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/quay/claircore"
 	"github.com/quay/claircore/libvuln/driver"
 	"github.com/quay/claircore/test"
 	"github.com/quay/claircore/test/integration"
@@ -69,5 +70,29 @@ func BenchmarkUpdateVulnerabilities(b *testing.B) {
 			close(done)
 			wg.Wait()
 		})
+	}
+}
+
+// Use -benchtime=1x -count=3 for before/after comparisons: each iteration adds
+// a snapshot to the database, and each run starts with a fresh seed.
+func BenchmarkDeltaUpdateVulnerabilities(b *testing.B) {
+	integration.NeedDB(b)
+	ctx := test.Logging(b)
+	store := NewMatcherStore(pgtest.TestMatcherDB(ctx, b))
+	const size = 50_000
+	vulns := test.GenUniqueVulnerabilities(size, b.Name())
+	if _, err := store.UpdateVulnerabilities(ctx, b.Name(), "seed", vulns); err != nil {
+		b.Fatal(err)
+	}
+	changed := *vulns[0]
+	changed.Description = "updated finding"
+	deltas := [2][]*claircore.Vulnerability{{&changed}, vulns[:1]}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		if _, err := store.DeltaUpdateVulnerabilities(ctx, b.Name(), driver.Fingerprint(strconv.Itoa(i)), deltas[i%len(deltas)], nil); err != nil {
+			b.Fatal(err)
+		}
+		i++
 	}
 }
