@@ -101,7 +101,21 @@ func TestRHCCMatcherIntegration(t *testing.T) {
 
 	// force update
 	if err := mgr.Run(ctx); err != nil {
-		t.Error(err)
+		t.Fatal(err)
+	}
+	ref, err := store.GetLatestUpdateRef(ctx, driver.VulnerabilityKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	nextRef, err := store.GetLatestUpdateRef(ctx, driver.VulnerabilityKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nextRef != ref {
+		t.Fatalf("unchanged VEX feed created an update operation: got %s, want %s", nextRef, ref)
 	}
 
 	for _, tt := range table {
