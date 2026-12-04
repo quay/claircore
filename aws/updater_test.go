@@ -11,6 +11,7 @@ import (
 )
 
 func TestVersionString(t *testing.T) {
+	t.Parallel()
 	_, span := tracer.Start(test.RootContext(t), t.Name())
 	defer span.End()
 	testcases := []struct {

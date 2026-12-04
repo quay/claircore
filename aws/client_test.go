@@ -54,6 +54,7 @@ func (tc *clientTestcase) Run(ctx context.Context) func(*testing.T) {
 }
 
 func TestClientGetMirrors(t *testing.T) {
+	t.Parallel()
 	ctx, span := tracer.Start(test.RootContext(t), t.Name())
 	defer span.End()
 	tests := []clientTestcase{
