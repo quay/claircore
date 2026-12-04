@@ -33,6 +33,8 @@ type Client struct {
 }
 
 func NewClient(ctx context.Context, hc *http.Client, release Release) (*Client, error) {
+	ctx, span := tracer.Start(ctx, "NewClient")
+	defer span.End()
 	if hc == nil {
 		return nil, errors.New("http.Client not provided")
 	}
@@ -49,6 +51,8 @@ func NewClient(ctx context.Context, hc *http.Client, release Release) (*Client, 
 
 // RepoMD returns a alas.RepoMD containing sha256 information of a repositories contents
 func (c *Client) RepoMD(ctx context.Context) (alas.RepoMD, error) {
+	ctx, span := tracer.Start(ctx, "Client.RepoMD")
+	defer span.End()
 	log := c.log
 	for _, mirror := range c.mirrors {
 		m := *mirror
@@ -97,6 +101,8 @@ func (c *Client) RepoMD(ctx context.Context) (alas.RepoMD, error) {
 
 // Updates returns the *http.Response of the first mirror to establish a connection
 func (c *Client) Updates(ctx context.Context) (io.ReadCloser, error) {
+	ctx, span := tracer.Start(ctx, "Client.Updates")
+	defer span.End()
 	log := c.log
 	for _, mirror := range c.mirrors {
 		m := *mirror
@@ -172,6 +178,8 @@ type gzippedFile struct {
 }
 
 func (c *Client) getMirrors(ctx context.Context, list string) error {
+	ctx, span := tracer.Start(ctx, "Client.getMirrors")
+	defer span.End()
 	log := c.log
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, list, nil)

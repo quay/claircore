@@ -69,6 +69,8 @@ func (*DistributionScanner) Kind() string { return scannerKind }
 // If neither file is found a (nil,nil) is returned.
 // If the files are found but all regexp fail to match an empty slice is returned.
 func (ds *DistributionScanner) Scan(ctx context.Context, l *claircore.Layer) ([]*claircore.Distribution, error) {
+	ctx, span := tracer.Start(ctx, "DistributionScanner.Scan")
+	defer span.End()
 	defer trace.StartRegion(ctx, "Scanner.Scan").End()
 	log := slog.With("layer", l.Hash.String(), "version", ds.Version())
 	log.DebugContext(ctx, "start")
