@@ -1,7 +1,6 @@
 package aws
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -77,12 +76,12 @@ func TestDistributionScanner(t *testing.T) {
 	}
 }
 
-func loadFixture(t *testing.T, ctx context.Context, name string) *bytes.Buffer {
+func loadFixture(t *testing.T, ctx context.Context, name string) []byte {
 	_, span := tracer.Start(ctx, "loadFixture")
 	defer span.End()
 	b, err := os.ReadFile(filepath.Join(`testdata`, name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bytes.NewBuffer(b)
+	return b
 }

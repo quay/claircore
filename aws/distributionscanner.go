@@ -1,8 +1,9 @@
 package aws
 
 import (
-	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"regexp"
 	"runtime/trace"
@@ -75,16 +76,23 @@ func (ds *DistributionScanner) Scan(ctx context.Context, l *claircore.Layer) ([]
 	log := slog.With("layer", l.Hash.String(), "version", ds.Version())
 	log.DebugContext(ctx, "start")
 	defer log.DebugContext(ctx, "done")
-	files, err := l.Files(osReleasePath)
+	sys, err := l.FS()
 	if err != nil {
+		return nil, err
+	}
+	b, err := fs.ReadFile(sys, osReleasePath)
+	switch {
+	case err == nil:
+	case errors.Is(err, fs.ErrNotExist):
 		log.DebugContext(ctx, "didn't find an os-release")
 		return nil, nil
+	default:
+		return nil, err
 	}
-	for _, buff := range files {
-		dist := parse(buff)
-		if dist != nil {
-			return []*claircore.Distribution{dist}, nil
-		}
+
+	dist := parse(b)
+	if dist != nil {
+		return []*claircore.Distribution{dist}, nil
 	}
 	return []*claircore.Distribution{}, nil
 }
@@ -93,9 +101,9 @@ func (ds *DistributionScanner) Scan(ctx context.Context, l *claircore.Layer) ([]
 // distribution if it exists.
 //
 // separated into its own method to aid testing.
-func parse(buff *bytes.Buffer) *claircore.Distribution {
+func parse(b []byte) *claircore.Distribution {
 	for _, ur := range awsRegexes {
-		if ur.regexp.Match(buff.Bytes()) {
+		if ur.regexp.Match(b) {
 			dist := releaseToDist(ur.release)
 			return dist
 		}
