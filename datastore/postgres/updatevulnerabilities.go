@@ -242,15 +242,12 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 	// This is an annoying way to go about this, but c'est la vie.
 	//
 	// These batches are chains of statements smeared across two database
-	// connections that are all connected via callbacks.
+	// connections, linked by the IDs returned by the first two batches.
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("unable to acquire alias connection: %w", err)
 	}
 	defer conn.Release()
-	// These are the batches used in the callback chain. The results of one are
-	// used to enqueue queries into the next batch.
-	//
 	// They MUST be sent in this order, and [aliasBatch] MUST be sent outside
 	// the transaction.
 	var insertBatch, aliasBatch, assocBatch pgx.Batch
@@ -259,58 +256,67 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 	insertBatch.QueuedQueries = make([]*pgx.QueuedQuery, 0, batchLim+1)
 	aliasBatch.QueuedQueries = make([]*pgx.QueuedQuery, 0, batchLim*4)
 	assocBatch.QueuedQueries = make([]*pgx.QueuedQuery, 0, batchLim*5)
+
+	type aliasAssociation struct {
+		query      string
+		vulnID     *uint64
+		aliasIndex int
+	}
+	seenSpace := make(map[unique.Handle[string]]struct{})
+	aliasIndexes := make(map[claircore.Alias]int, batchLim)
+	aliasIDs := make([]uint64, 0, batchLim)
+	associations := make([]aliasAssociation, 0, batchLim*2)
+
 	// Flush sends the batches in the correct order, then resets the batches'
-	// query slices.
-	flush := func() (err error) {
-		err = errors.Join(
+	// query slices and the pending alias associations.
+	flush := func() error {
+		if err := errors.Join(
 			tx.SendBatch(ctx, &insertBatch).Close(),
 			conn.SendBatch(ctx, &aliasBatch).Close(),
-			tx.SendBatch(ctx, &assocBatch).Close(),
-		)
+		); err != nil {
+			return err
+		}
+		for _, assoc := range associations {
+			if *assoc.vulnID != 0 {
+				assocBatch.Queue(assoc.query, *assoc.vulnID, aliasIDs[assoc.aliasIndex])
+			}
+		}
+		err := tx.SendBatch(ctx, &assocBatch).Close()
 		for _, b := range []*pgx.Batch{&insertBatch, &aliasBatch, &assocBatch} {
 			clear(b.QueuedQueries)
 			b.QueuedQueries = b.QueuedQueries[:0]
 		}
+		clear(seenSpace)
+		clear(aliasIndexes)
+		aliasIDs = aliasIDs[:0]
+		clear(associations)
+		associations = associations[:0]
 		return err
 	}
 
-	// SeenSpace tracks alias namespaces, to avoid sending a lot of redundant
-	// namespace creation statements.
-	seenSpace := make(map[unique.Handle[string]]struct{})
-	// This whole function is a giant callback hell. Don't do this. I was backed
-	// into a corner. This function makes my son cry and actively saps joy from
-	// the world.
 	vulnIDCallback := func(vuln *claircore.Vulnerability) func(pgx.Row) error {
-		// VulnID is where the id for the passed-in vulnerability will be
-		// stored.
 		var vulnID uint64
-		// DoAlias is a closure that enqueues the Alias insertion statements.
 		doAlias := func(a claircore.Alias, assoc string) {
 			if !a.Valid() {
 				return
 			}
-			if _, ok := seenSpace[a.Space]; !ok {
-				seenSpace[a.Space] = struct{}{}
-				aliasBatch.Queue(updateVulnerabilitiesInsertAliasNamespace, a.Space)
-			}
-			// It might be possible to collapse these two statements, at the
-			// cost of making it more complicated: INSERT ... RETURNING only
-			// works if an insertion happened.
-			aliasBatch.Queue(updateVulnerabilitiesInsertAlias, a.Space, a.Name)
-			aliasBatch.
-				Queue(updateVulnerabilitiesSelectAlias, a.Space, a.Name).
-				QueryRow(func(row pgx.Row) error {
-					// This closure enqueues the statement to associate the
-					// alias and the vulnerability via the correct pivot table.
-					var aliasID uint64
-					if err := row.Scan(&aliasID); err != nil {
-						return err
-					}
-					if vulnID != 0 {
-						assocBatch.Queue(assoc, vulnID, aliasID)
-					}
-					return nil
+			index, ok := aliasIndexes[a]
+			if !ok {
+				index = len(aliasIDs)
+				aliasIndexes[a] = index
+				aliasIDs = append(aliasIDs, 0)
+				if _, ok := seenSpace[a.Space]; !ok {
+					seenSpace[a.Space] = struct{}{}
+					aliasBatch.Queue(updateVulnerabilitiesInsertAliasNamespace, a.Space)
+				}
+				// INSERT ... RETURNING cannot return the ID of an existing alias.
+				aliasBatch.Queue(updateVulnerabilitiesInsertAlias, a.Space, a.Name)
+				aliasBatch.Queue(updateVulnerabilitiesSelectAlias, a.Space, a.Name).QueryRow(func(row pgx.Row) error {
+					// Take the address after all appends for this flush.
+					return row.Scan(&aliasIDs[index])
 				})
+			}
+			associations = append(associations, aliasAssociation{query: assoc, vulnID: &vulnID, aliasIndex: index})
 		}
 		for _, a := range vuln.Aliases {
 			doAlias(a, updateVulnerabilitiesInsertVulnerabilityAlias)
@@ -321,9 +327,6 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		// backing storage and the [unique.Handle] backing storage should be
 		// unreclaimable while this batch is in flight.
 
-		// As long as [insertBatch] is submitted first, [vulnID] is populated in
-		// this callback and the [aliasBatch] callbacks have the value to use to
-		// populate the [assocBatch].
 		return func(row pgx.Row) error {
 			if err := row.Scan(&vulnID); err != nil {
 				return err
