@@ -1,9 +1,9 @@
 package vex
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/maphash"
@@ -40,6 +40,8 @@ func (u *Updater) Parse(_ context.Context, _ io.ReadCloser) ([]*claircore.Vulner
 }
 
 // DeltaParse implements [driver.DeltaUpdater].
+// The Snappy spool contains a stream of complete CSAF JSON objects. Fetch
+// writes one object per line, but the decoder does not require line separators.
 func (u *Updater) DeltaParse(ctx context.Context, contents io.ReadCloser) ([]*claircore.Vulnerability, []string, error) {
 	// This map is needed for deduplication purposes, the compressed CSAF data will include
 	// entries that have been subsequently updated in the changes.
@@ -48,14 +50,25 @@ func (u *Updater) DeltaParse(ctx context.Context, contents io.ReadCloser) ([]*cl
 
 	p := NewParser(u.parserOpts()...)
 	defer p.Metrics(ctx)
-	r := bufio.NewReader(snappy.NewReader(contents))
+	// Reuse the decoder's input buffer across advisories.
+	dec := json.NewDecoder(snappy.NewReader(contents))
 	sz := 0
-	for b, err := r.ReadBytes('\n'); err == nil; b, err = r.ReadBytes('\n') {
-		name, vs, err := p.parseDoc(ctx, b)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		var doc csaf.CSAF
+		if err := dec.Decode(&doc); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return nil, nil, fmt.Errorf("error parsing CSAF: %w", err)
+		}
+		name, vs, err := p.parseDoc(ctx, &doc)
 		switch {
 		case err == nil && len(vs) != 0:
+			sz += len(vs) - len(out[name])
 			out[name] = vs
-			sz += len(vs)
 		case err == nil && len(vs) == 0:
 			fallthrough
 		case err == errDeleted:
@@ -191,7 +204,12 @@ func (p *Parser) Metrics(ctx context.Context) {
 //
 // A Parser is not safe for concurrent use.
 func (p *Parser) Parse(ctx context.Context, doc []byte) ([]*claircore.Vulnerability, error) {
-	_, vs, err := p.parseDoc(ctx, doc)
+	c, err := csaf.Parse(bytes.NewReader(doc))
+	if err != nil {
+		p.metrics.ProcessedDocument(ctx)
+		return nil, fmt.Errorf("error parsing CSAF: %w", err)
+	}
+	_, vs, err := p.parseDoc(ctx, c)
 	switch err {
 	case nil, errDeleted:
 	default:
@@ -208,14 +226,9 @@ var errDeleted = errors.New("deleted")
 //
 // This function always reports the document's tracking ID, if known.
 //
-// If the documented is marked as "deleted", [errDeleted] is reported.
-func (p *Parser) parseDoc(ctx context.Context, doc []byte) (string, []*claircore.Vulnerability, error) {
+// If the document is marked as "deleted", [errDeleted] is reported.
+func (p *Parser) parseDoc(ctx context.Context, c *csaf.CSAF) (string, []*claircore.Vulnerability, error) {
 	defer p.metrics.ProcessedDocument(ctx)
-	c, err := csaf.Parse(bytes.NewReader(doc))
-	if err != nil {
-		return "", nil, fmt.Errorf("error parsing CSAF: %w", err)
-	}
-
 	name := c.Document.Tracking.ID
 	if c.Document.Tracking.Status == "deleted" {
 		return name, nil, errDeleted
@@ -258,6 +271,7 @@ func (p *Parser) parseDoc(ctx context.Context, doc []byte) (string, []*claircore
 		if creator.docLink != "" {
 			links = append(links, creator.docLink)
 		}
+		joinedLinks := strings.Join(links, " ")
 
 		var desc string
 		for _, n := range v.Notes {
@@ -271,7 +285,7 @@ func (p *Parser) parseDoc(ctx context.Context, doc []byte) (string, []*claircore
 			v.Name = name
 			v.Description = desc
 			v.Issued = issued
-			v.Links = strings.Join(links, " ")
+			v.Links = joinedLinks
 			v.Severity = "Unknown"
 			v.NormalizedSeverity = claircore.Unknown
 			v.Self = selfAlias
