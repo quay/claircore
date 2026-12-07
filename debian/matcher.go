@@ -46,6 +46,8 @@ func (*Matcher) Query() []driver.MatchConstraint {
 
 // Vulnerable implements [driver.Matcher].
 func (*Matcher) Vulnerable(ctx context.Context, record *claircore.IndexRecord, vuln *claircore.Vulnerability) (bool, error) {
+	ctx, span := tracer.Start(ctx, "Matcher.Vulnerable")
+	defer span.End()
 	if vuln.FixedInVersion == "" {
 		return true, nil
 	}

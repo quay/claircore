@@ -34,6 +34,8 @@ type ReleaseData struct {
 
 // Parse implements [driver.Parser].
 func (u *updater) Parse(ctx context.Context, r io.ReadCloser) ([]*claircore.Vulnerability, error) {
+	ctx, span := tracer.Start(ctx, "updater.Parse")
+	defer span.End()
 	slog.InfoContext(ctx, "starting parse")
 	defer r.Close()
 

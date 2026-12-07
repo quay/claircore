@@ -37,6 +37,8 @@ func (*DistributionScanner) Kind() string { return "distribution" }
 
 // Scan implements [indexer.DistributionScanner].
 func (ds *DistributionScanner) Scan(ctx context.Context, l *claircore.Layer) ([]*claircore.Distribution, error) {
+	ctx, span := tracer.Start(ctx, "DistributionScanner.Scan")
+	defer span.End()
 	defer trace.StartRegion(ctx, "Scanner.Scan").End()
 	log := slog.With("version", ds.Version(), "layer", l.Hash.String())
 	log.DebugContext(ctx, "start")
@@ -57,6 +59,8 @@ func (ds *DistributionScanner) Scan(ctx context.Context, l *claircore.Layer) ([]
 }
 
 func findDist(ctx context.Context, log *slog.Logger, sys fs.FS) (*claircore.Distribution, error) {
+	ctx, span := tracer.Start(ctx, "findDist")
+	defer span.End()
 	f, err := sys.Open(osrelease.Path)
 	switch {
 	case errors.Is(err, nil):

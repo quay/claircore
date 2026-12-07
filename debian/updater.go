@@ -52,7 +52,9 @@ func NewFactory(_ context.Context) (*Factory, error) {
 }
 
 // Configure implements [driver.Configurable].
-func (f *Factory) Configure(_ context.Context, cf driver.ConfigUnmarshaler, c *http.Client) error {
+func (f *Factory) Configure(ctx context.Context, cf driver.ConfigUnmarshaler, c *http.Client) error {
+	ctx, span := tracer.Start(ctx, "Factory.Configure")
+	defer span.End()
 	f.c = c
 	var cfg FactoryConfig
 	if err := cf(&cfg); err != nil {
@@ -122,6 +124,8 @@ var (
 
 // UpdaterSet implements [driver.UpdaterSetFactory].
 func (f *Factory) UpdaterSet(ctx context.Context) (driver.UpdaterSet, error) {
+	ctx, span := tracer.Start(ctx, "Factory.UpdaterSet")
+	defer span.End()
 	s := driver.NewUpdaterSet()
 
 	if err := f.findReleases(ctx, f.mirror); err != nil {
@@ -142,6 +146,8 @@ func (f *Factory) UpdaterSet(ctx context.Context) (driver.UpdaterSet, error) {
 
 // FindReleases is split out as a method to make it easier to examine the mirror and the archive.
 func (f *Factory) findReleases(ctx context.Context, u *url.URL) error {
+	ctx, span := tracer.Start(ctx, "Factory.findReleases")
+	defer span.End()
 	dir, err := u.Parse("dists/")
 	if err != nil {
 		return fmt.Errorf("debian: unable to construct URL: %w", err)
@@ -271,6 +277,8 @@ func (u *updater) Name() string {
 
 // Configure implements [driver.Configurable].
 func (u *updater) Configure(ctx context.Context, f driver.ConfigUnmarshaler, c *http.Client) error {
+	ctx, span := tracer.Start(ctx, "updater.Configure")
+	defer span.End()
 	u.c = c
 	var cfg UpdaterConfig
 	if err := f(&cfg); err != nil {
@@ -292,6 +300,8 @@ func (u *updater) Configure(ctx context.Context, f driver.ConfigUnmarshaler, c *
 
 // Fetch implements [driver.Fetcher].
 func (u *updater) Fetch(ctx context.Context, fingerprint driver.Fingerprint) (io.ReadCloser, driver.Fingerprint, error) {
+	ctx, span := tracer.Start(ctx, "updater.Fetch")
+	defer span.End()
 	log := slog.With("database", u.jsonURL)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.jsonURL, nil)
