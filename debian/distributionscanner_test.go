@@ -12,6 +12,9 @@ import (
 )
 
 func TestDistributionScanner(t *testing.T) {
+	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	ver := regexp.MustCompile(`^\d+ \(\w+\)$`)
 	ents, err := os.ReadDir(`testdata/dist`)
 	if err != nil {
@@ -30,7 +33,10 @@ func TestDistributionScanner(t *testing.T) {
 	for tcDir, tcEnts := range testCase {
 		for _, e := range tcEnts {
 			t.Run(e.Name(), func(t *testing.T) {
-				ctx := test.Logging(t)
+				t.Parallel()
+				ctx, span := tracer.Start(ctx, t.Name())
+				defer span.End()
+
 				sys := os.DirFS(filepath.Join(tcDir, e.Name()))
 				d, err := findDist(ctx, slog.Default(), sys)
 				if err != nil {
