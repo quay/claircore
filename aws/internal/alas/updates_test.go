@@ -23,7 +23,8 @@ import (
 	"github.com/quay/claircore/test"
 )
 
-func Test_Updates_Parse(t *testing.T) {
+func TestUpdatesParse(t *testing.T) {
+	t.Parallel()
 	_, span := tracer.Start(test.RootContext(t), t.Name())
 	defer span.End()
 	path := filepath.Join("testdata", "test_updateinfo.xml")
