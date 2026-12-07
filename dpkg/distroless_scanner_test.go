@@ -11,6 +11,9 @@ import (
 )
 
 func TestDistrolessLayer(t *testing.T) {
+	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	tt := []struct {
 		name string
 		ref  test.LayerRef
@@ -68,7 +71,8 @@ func TestDistrolessLayer(t *testing.T) {
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := test.Logging(t)
+			ctx, span := tracer.Start(ctx, t.Name())
+			defer span.End()
 			l := test.RealizeLayer(ctx, t, tc.ref)
 			var s DistrolessScanner
 

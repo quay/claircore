@@ -20,6 +20,8 @@ import (
 
 func TestScanner(t *testing.T) {
 	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	// TODO(hank) Cook up a manifest format for dpkg ala `test/rpmtest.Manifest`
 	want := []*claircore.Package{
 		{
@@ -825,7 +827,6 @@ func TestScanner(t *testing.T) {
 		},
 	}
 	slices.SortFunc(want, sortpkg)
-	ctx := test.Logging(t)
 	l := test.RealizeLayer(ctx, t, test.LayerRef{
 		Registry: "docker.io",
 		Name:     "library/ubuntu",
@@ -844,7 +845,8 @@ func TestScanner(t *testing.T) {
 
 func TestExtraMetadata(t *testing.T) {
 	t.Parallel()
-	ctx := test.RootContext(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	mod := test.Modtime(t, "scanner_test.go")
 	layerfile := test.GenerateFixture(t, ctx, `extrametadata.layer`, mod, extraMetadataSetup)
 	var l claircore.Layer
@@ -874,7 +876,9 @@ func TestExtraMetadata(t *testing.T) {
 }
 
 // ExtraMetadataSetup is a helper to craft a layer that trips PROJQUAY-1308.
-func extraMetadataSetup(t testing.TB, _ context.Context, f *os.File) {
+func extraMetadataSetup(t testing.TB, ctx context.Context, f *os.File) {
+	_, span := tracer.Start(ctx, "extraMetadataSetup")
+	defer span.End()
 	w := tar.NewWriter(f)
 	defer func() {
 		if err := w.Close(); err != nil {
@@ -919,6 +923,8 @@ Version: 1
 // This is a giant status file because texlive was installed.
 func TestGiantStatus(t *testing.T) {
 	t.Parallel()
+	_, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	db, err := os.Open(`testdata/texlive.status`)
 	if err != nil {
 		t.Fatal(err)
@@ -942,6 +948,8 @@ func TestGiantStatus(t *testing.T) {
 // See quay/claircore#297 for more context.
 func TestKeyringPackage(t *testing.T) {
 	t.Parallel()
+	_, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	db, err := os.Open(`testdata/debian-only.status`)
 	if err != nil {
 		t.Fatal(err)
@@ -963,8 +971,9 @@ func TestKeyringPackage(t *testing.T) {
 // See quay/claircore#1291 for more context.
 func TestParsedSource(t *testing.T) {
 	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	const filename = `testdata/postgresql.status`
-	ctx := test.Logging(t)
 
 	db, err := os.Open(filename)
 	if err != nil {
@@ -997,8 +1006,9 @@ func TestParsedSource(t *testing.T) {
 // See quay/claircore#1359
 func TestNotDB(t *testing.T) {
 	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	const filename = `testdata/vcpkg.status`
-	ctx := test.Logging(t)
 
 	db, err := os.Open(filename)
 	if err != nil {
