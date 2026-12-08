@@ -68,7 +68,9 @@ type Config struct {
 }
 
 // Configure implements driver.Configurable.
-func (e *Enricher) Configure(_ context.Context, f driver.ConfigUnmarshaler, c *http.Client) error {
+func (e *Enricher) Configure(ctx context.Context, f driver.ConfigUnmarshaler, c *http.Client) error {
+	_, span := tracer.Start(ctx, "Enricher.Configure")
+	defer span.End()
 	var cfg Config
 	e.c = c
 	if err := f(&cfg); err != nil {
@@ -90,6 +92,8 @@ func (*Enricher) Name() string { return name }
 
 // FetchEnrichment implements driver.EnrichmentUpdater.
 func (e *Enricher) FetchEnrichment(ctx context.Context, hint driver.Fingerprint) (io.ReadCloser, driver.Fingerprint, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.FetchEnrichment")
+	defer span.End()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.feed.String(), nil)
 	if err != nil {
 		return nil, hint, fmt.Errorf("kev: unable to create request: %w", err)
@@ -153,6 +157,8 @@ func (e *Enricher) FetchEnrichment(ctx context.Context, hint driver.Fingerprint)
 
 // ParseEnrichment implements driver.EnrichmentUpdater.
 func (e *Enricher) ParseEnrichment(ctx context.Context, rc io.ReadCloser) ([]driver.EnrichmentRecord, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.ParseEnrichment")
+	defer span.End()
 	var root Root
 	buf := bufio.NewReader(rc)
 	if err := json.NewDecoder(buf).Decode(&root); err != nil {
@@ -189,6 +195,8 @@ func (e *Enricher) ParseEnrichment(ctx context.Context, rc io.ReadCloser) ([]dri
 
 // Enrich implements driver.Enricher.
 func (e *Enricher) Enrich(ctx context.Context, g driver.EnrichmentGetter, r *claircore.VulnerabilityReport) (string, []json.RawMessage, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.Enrich")
+	defer span.End()
 	m := make(map[string][]json.RawMessage)
 	erCache := make(map[string][]driver.EnrichmentRecord)
 
