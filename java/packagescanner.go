@@ -20,9 +20,11 @@ import (
 	"path"
 	"runtime/trace"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/quay/claircore"
 	"github.com/quay/claircore/indexer"
@@ -373,15 +375,17 @@ func (Scanner) DefaultRepository(ctx context.Context) *claircore.Repository {
 // ErrRPC is reported if anything went wrong making the request or reading the
 // response.
 func (s *Scanner) search(ctx context.Context, i *jar.Info, ck []byte) error {
+	success := false
 	ctx, span := tracer.Start(ctx, "Scanner.search")
-	defer span.End()
+	defer func() {
+		ok := attribute.Bool("success", success)
+		span.SetAttributes(ok)
+		searchCounter.Add(ctx, 1, metric.WithAttributes(ok))
+		span.End()
+	}()
 	if i.SHA1 != nil {
 		ck = i.SHA1
 	}
-	success := false
-	defer func() {
-		searchCounter.WithLabelValues(strconv.FormatBool(success)).Inc()
-	}()
 	tctx, done := context.WithTimeout(ctx, s.rootRequestTimeout)
 	defer done()
 	req, err := http.NewRequestWithContext(tctx, http.MethodGet, s.root.String(), nil)
