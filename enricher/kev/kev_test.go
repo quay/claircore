@@ -28,6 +28,8 @@ func noopConfig(_ any) error { return nil }
 
 func TestConfigure(t *testing.T) {
 	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 
 	type configTestcase struct {
 		Config func(any) error
@@ -86,7 +88,8 @@ func TestConfigure(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.Name, func(t *testing.T) {
 			e := &Enricher{}
-			ctx := test.Logging(t)
+			ctx, span := tracer.Start(ctx, t.Name())
+			defer span.End()
 			f := tc.Config
 			if f == nil {
 				f = noopConfig
@@ -155,6 +158,8 @@ func mockServer(t *testing.T) *httptest.Server {
 
 func TestFetch(t *testing.T) {
 	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	srv := mockServer(t)
 
 	type fetchTestcase struct {
@@ -165,7 +170,7 @@ func TestFetch(t *testing.T) {
 
 	tt := []fetchTestcase{
 		{
-			Name: "Fetch OK", // Tests successful fetch and data processing
+			Name: "OK", // Tests successful fetch and data processing
 			Check: func(t *testing.T, rc io.ReadCloser, fp driver.Fingerprint, err error) {
 				if err != nil {
 					t.Errorf("unexpected error: %v", err)
@@ -193,7 +198,7 @@ func TestFetch(t *testing.T) {
 			},
 		},
 		{
-			Name: "Fetch Unmodified",
+			Name: "Unmodified",
 			Hint: lastModified,
 			Check: func(t *testing.T, rc io.ReadCloser, fp driver.Fingerprint, err error) {
 				if !errors.Is(err, driver.Unchanged) {
@@ -216,7 +221,8 @@ func TestFetch(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.Name, func(t *testing.T) {
 			e := &Enricher{}
-			ctx := test.Logging(t)
+			ctx, span := tracer.Start(ctx, t.Name())
+			defer span.End()
 			configFunc := func(i any) error {
 				cfg, ok := i.(*Config)
 				if !ok {
@@ -249,7 +255,8 @@ func TestFetch(t *testing.T) {
 
 func TestParse(t *testing.T) {
 	t.Parallel()
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	srv := mockServer(t)
 
 	e := &Enricher{}
@@ -334,7 +341,8 @@ func (g fakeGetter) GetEnrichment(_ context.Context, cves []string) ([]driver.En
 
 func TestEnrich(t *testing.T) {
 	t.Parallel()
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	srv := mockServer(t)
 
 	e := &Enricher{}
