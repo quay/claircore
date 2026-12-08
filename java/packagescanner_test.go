@@ -16,6 +16,7 @@ import (
 // TestDisableAPI runs the java scanner over some layers known to have java
 // packages installed.
 func TestDisableAPI(t *testing.T) {
+	t.Parallel()
 	ctx, span := tracer.Start(test.RootContext(t), t.Name())
 	defer span.End()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +46,7 @@ func TestDisableAPI(t *testing.T) {
 // TestScan runs the java scanner over some layers known to have java
 // packages installed.
 func TestScan(t *testing.T) {
+	t.Parallel()
 	ctx, span := tracer.Start(test.RootContext(t), t.Name())
 	defer span.End()
 	t.Run(path.Base(tinkerpop.Name), tinkerpop.Run(ctx))
