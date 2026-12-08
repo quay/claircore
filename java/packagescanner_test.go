@@ -1,8 +1,7 @@
-package java_test
+package java
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/quay/claircore"
-	"github.com/quay/claircore/java"
 	"github.com/quay/claircore/test"
 	"github.com/quay/claircore/toolkit/types"
 )
@@ -18,14 +16,15 @@ import (
 // TestDisableAPI runs the java scanner over some layers known to have java
 // packages installed.
 func TestDisableAPI(t *testing.T) {
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("external http request invoked when none was expected")
 	}))
 
-	ctx := test.Logging(t)
-	scanner := &java.Scanner{}
+	scanner := &Scanner{}
 	var buf bytes.Buffer
-	cfg := &java.ScannerConfig{
+	cfg := &ScannerConfig{
 		DisableAPI:        true,
 		API:               srv.URL,
 		APIRequestTimeout: 0,
@@ -46,7 +45,8 @@ func TestDisableAPI(t *testing.T) {
 // TestScan runs the java scanner over some layers known to have java
 // packages installed.
 func TestScan(t *testing.T) {
-	ctx := context.Background()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	t.Run(path.Base(tinkerpop.Name), tinkerpop.Run(ctx))
 	t.Run(path.Base(jenkins.Name), jenkins.RunSubset(ctx, 226))
 }
@@ -441,7 +441,7 @@ var tinkerpop = test.ScannerTestcase{
 			Filepath:       "opt/gremlin-console/lib/snakeyaml-1.15.jar",
 		},
 	},
-	Scanner: &java.Scanner{},
+	Scanner: &Scanner{},
 }
 
 var jenkins = test.ScannerTestcase{
@@ -2250,5 +2250,5 @@ var jenkins = test.ScannerTestcase{
 			Filepath:       "usr/share/jenkins/jenkins.war",
 		},
 	},
-	Scanner: &java.Scanner{},
+	Scanner: &Scanner{},
 }

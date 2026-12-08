@@ -1,7 +1,6 @@
 package java
 
 import (
-	"context"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -12,6 +11,8 @@ import (
 )
 
 func TestVulnerable(t *testing.T) {
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	matcher := &Matcher{}
 
 	testcases := []struct {
@@ -192,7 +193,9 @@ func TestVulnerable(t *testing.T) {
 
 	for _, testcase := range testcases {
 		t.Run(testcase.name, func(t *testing.T) {
-			got, err := matcher.Vulnerable(context.Background(), testcase.record, testcase.vuln)
+			ctx, span := tracer.Start(ctx, t.Name())
+			defer span.End()
+			got, err := matcher.Vulnerable(ctx, testcase.record, testcase.vuln)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -204,5 +207,7 @@ func TestVulnerable(t *testing.T) {
 }
 
 func TestMatcher(t *testing.T) {
-	test.RunMatcherTests(test.Logging(t), t, "testdata/matcher", new(Matcher))
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
+	test.RunMatcherTests(ctx, t, "testdata/matcher", new(Matcher))
 }

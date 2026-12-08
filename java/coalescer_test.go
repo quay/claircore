@@ -14,7 +14,8 @@ import (
 
 func TestCoalescerSplitsRepositories(t *testing.T) {
 	t.Parallel()
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	w := cpe.MustUnbind("cpe:/a:redhat:jboss_enterprise_application_platform:8.1")
 	cpeRepo := &claircore.Repository{
 		ID:   "1",
@@ -62,7 +63,8 @@ func TestCoalescerSplitsRepositories(t *testing.T) {
 
 func TestCoalescerMultipleProductCPEs(t *testing.T) {
 	t.Parallel()
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	q := cpe.MustUnbind("cpe:/a:redhat:quarkus:3.33")
 	c := cpe.MustUnbind("cpe:/a:redhat:apache_camel_quarkus:3.33")
 	quarkus := &claircore.Repository{ID: "1", Name: q.String(), Key: rheljava.RepositoryKey, CPE: q}
@@ -97,6 +99,8 @@ func TestCoalescerMultipleProductCPEs(t *testing.T) {
 
 func TestCoalescerDropsCoveredJars(t *testing.T) {
 	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	w := cpe.MustUnbind("cpe:/a:redhat:jboss_enterprise_application_platform:8.1")
 	cpeRepo := &claircore.Repository{
 		ID:   "1",
@@ -133,9 +137,10 @@ func TestCoalescerDropsCoveredJars(t *testing.T) {
 		}
 	}
 
-	t.Run("path", func(t *testing.T) {
+	t.Run("Path", func(t *testing.T) {
 		t.Parallel()
-		ctx := test.Logging(t)
+		ctx, span := tracer.Start(ctx, t.Name())
+		defer span.End()
 		doc := sbomPkg("10", "org.example:covered", "sbom:sbom.cdx.json:lib/covered-1.0.jar", "lib/covered-1.0.jar", "lib/covered-1.0.jar", "aa")
 		covered := jarPkg("11", "covered", "file:lib/covered-1.0.jar", "lib/covered-1.0.jar", "bb")
 		other := jarPkg("12", "other", "file:lib/other-1.0.jar", "lib/other-1.0.jar", "cc")
@@ -158,9 +163,10 @@ func TestCoalescerDropsCoveredJars(t *testing.T) {
 		}
 	})
 
-	t.Run("hash", func(t *testing.T) {
+	t.Run("Hash", func(t *testing.T) {
 		t.Parallel()
-		ctx := test.Logging(t)
+		ctx, span := tracer.Start(ctx, t.Name())
+		defer span.End()
 		doc := sbomPkg("10", "org.example:hashed", "sbom:meta/app.cdx.json:elsewhere/hashed-1.0.jar", "meta/elsewhere/hashed-1.0.jar", "meta/elsewhere/hashed-1.0.jar", "deadbeef")
 		hashed := jarPkg("11", "hashed", "maven:lib/hashed-1.0.jar", "lib/hashed-1.0.jar", "deadbeef")
 		ir := coalesce(t, ctx, []*indexer.LayerArtifacts{
@@ -183,9 +189,10 @@ func TestCoalescerDropsCoveredJars(t *testing.T) {
 		}
 	})
 
-	t.Run("embedded", func(t *testing.T) {
+	t.Run("Embedded", func(t *testing.T) {
 		t.Parallel()
-		ctx := test.Logging(t)
+		ctx, span := tracer.Start(ctx, t.Name())
+		defer span.End()
 		doc := sbomPkg("10", "org.example:embedded", "sbom:aaa-app-1.0.jar:META-INF/sbom/dependency.cdx.json:lib/sibling-1.0.jar", "aaa-app-1.0.jar", "lib/sibling-1.0.jar", "abc123")
 		sibling := jarPkg("11", "sibling", "jar:lib/sibling-1.0.jar", "lib/sibling-1.0.jar", "ffffff")
 		byHash := jarPkg("12", "outside", "file:opt/outside-1.0.jar", "opt/outside-1.0.jar", "ABC123")
@@ -211,7 +218,8 @@ func TestCoalescerDropsCoveredJars(t *testing.T) {
 
 func TestCoalescerUnprovidedSBOMUsesMaven(t *testing.T) {
 	t.Parallel()
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	w := cpe.MustUnbind("cpe:/a:redhat:quarkus:3")
 	cpeRepo := &claircore.Repository{ID: "1", Name: w.String(), Key: rheljava.RepositoryKey, CPE: w}
 	maven := Repository

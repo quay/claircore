@@ -23,7 +23,8 @@ import (
 )
 
 func TestSBOMPackageName(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	f, err := os.Open("bom/testdata/sbom.cdx.json")
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +95,8 @@ func TestSBOMPackageName(t *testing.T) {
 // client is used for a filename guess and is not used for an embedded
 // CycloneDX component, even when the search would return a hit.
 func TestEmbeddedSBOMNotReplacedByMavenSearch(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	var calls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -170,7 +172,8 @@ func TestEmbeddedSBOMNotReplacedByMavenSearch(t *testing.T) {
 // SBOM and the JARs it names are both recorded. Coverage is applied later,
 // once every layer is visible.
 func TestSBOMKeepsNamedJars(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	root := t.TempDir()
 
 	covered := writeZip(t, filepath.Join(root, "lib/covered-1.0.jar"), map[string]string{
@@ -188,7 +191,8 @@ func TestSBOMKeepsNamedJars(t *testing.T) {
 	// The carrier sorts before lib/, so a bug that recorded this document's
 	// path or hash would still be able to drop the sibling.
 	writeZip(t, filepath.Join(root, "aaa-app-1.0.jar"), map[string]string{
-		"META-INF/sbom/dependency.cdx.json": string(cdxDoc(t,
+		"META-INF/sbom/dependency.cdx.json": string(cdxDoc(
+			t,
 			"pkg:maven/org.example/embedded@1.0",
 			"embedded",
 			"1.0",
@@ -198,7 +202,8 @@ func TestSBOMKeepsNamedJars(t *testing.T) {
 		"placeholder.txt": "carrier",
 	})
 
-	writeFile(t, filepath.Join(root, "sbom.cdx.json"), cdxDoc(t,
+	writeFile(t, filepath.Join(root, "sbom.cdx.json"), cdxDoc(
+		t,
 		"pkg:maven/org.example/covered@1.0",
 		"covered",
 		"1.0",
@@ -206,7 +211,8 @@ func TestSBOMKeepsNamedJars(t *testing.T) {
 		sha256Hex(covered),
 	))
 	// Location joins to meta/elsewhere/hashed-1.0.jar, not the real jar.
-	writeFile(t, filepath.Join(root, "meta/app.cdx.json"), cdxDoc(t,
+	writeFile(t, filepath.Join(root, "meta/app.cdx.json"), cdxDoc(
+		t,
 		"pkg:maven/org.example/hashed@1.0",
 		"hashed",
 		"1.0",
