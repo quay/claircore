@@ -71,7 +71,9 @@ type Config struct {
 }
 
 // Configure implements driver.Configurable.
-func (e *Enricher) Configure(_ context.Context, f driver.ConfigUnmarshaler, c *http.Client) error {
+func (e *Enricher) Configure(ctx context.Context, f driver.ConfigUnmarshaler, c *http.Client) error {
+	_, span := tracer.Start(ctx, "Enricher.Configure")
+	defer span.End()
 	var cfg Config
 	e.c = c
 	if err := f(&cfg); err != nil {
@@ -109,6 +111,8 @@ func (*Enricher) Name() string { return name }
 
 // FetchEnrichment implements driver.EnrichmentUpdater.
 func (e *Enricher) FetchEnrichment(ctx context.Context, hint driver.Fingerprint) (io.ReadCloser, driver.Fingerprint, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.FetchEnrichment")
+	defer span.End()
 	// year → sha256
 	prev := make(map[int]string)
 	if err := json.Unmarshal([]byte(hint), &prev); err != nil && hint != "" {
@@ -220,6 +224,8 @@ func (e *Enricher) FetchEnrichment(ctx context.Context, hint driver.Fingerprint)
 
 // ParseEnrichment implements driver.EnrichmentUpdater.
 func (e *Enricher) ParseEnrichment(ctx context.Context, rc io.ReadCloser) ([]driver.EnrichmentRecord, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.ParseEnrichment")
+	defer span.End()
 	// Our Fetch method actually has all the smarts w/r/t to constructing the
 	// records, so this is just decoding in a loop.
 	defer rc.Close()
@@ -240,6 +246,8 @@ func (e *Enricher) ParseEnrichment(ctx context.Context, rc io.ReadCloser) ([]dri
 
 // Enrich implements driver.Enricher.
 func (e *Enricher) Enrich(ctx context.Context, g driver.EnrichmentGetter, r *claircore.VulnerabilityReport) (string, []json.RawMessage, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.Enrich")
+	defer span.End()
 	// We return any CVSS blobs for CVEs mentioned in the free-form parts of the
 	// vulnerability.
 	m := make(map[string][]json.RawMessage)
