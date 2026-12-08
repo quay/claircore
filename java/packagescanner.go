@@ -84,6 +84,8 @@ func (*Scanner) Kind() string { return "package" }
 
 // Configure implements indexer.RPCScanner.
 func (s *Scanner) Configure(ctx context.Context, f indexer.ConfigDeserializer, c *http.Client) error {
+	ctx, span := tracer.Start(ctx, "Scanner.Configure")
+	defer span.End()
 	var cfg ScannerConfig
 	s.client = c
 	if err := f(&cfg); err != nil {
@@ -120,6 +122,8 @@ func (s *Scanner) Configure(ctx context.Context, f indexer.ConfigDeserializer, c
 //
 // A return of (nil, nil) is expected if there's nothing found.
 func (s *Scanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircore.Package, error) {
+	ctx, span := tracer.Start(ctx, "Scanner.Scan")
+	defer span.End()
 	defer trace.StartRegion(ctx, "Scanner.Scan").End()
 	trace.Log(ctx, "layer", layer.Hash.String())
 	if err := ctx.Err(); err != nil {
@@ -369,6 +373,8 @@ func (Scanner) DefaultRepository(ctx context.Context) *claircore.Repository {
 // ErrRPC is reported if anything went wrong making the request or reading the
 // response.
 func (s *Scanner) search(ctx context.Context, i *jar.Info, ck []byte) error {
+	ctx, span := tracer.Start(ctx, "Scanner.search")
+	defer span.End()
 	if i.SHA1 != nil {
 		ck = i.SHA1
 	}

@@ -31,6 +31,8 @@ func (*Matcher) Query() []driver.MatchConstraint {
 func (*Matcher) Vulnerable(ctx context.Context, record *claircore.IndexRecord, vuln *claircore.Vulnerability) (bool, error) {
 	// TODO(ross): This is a common pattern for OSV vulnerabilities. This should be moved into
 	// a common place for all OSV vulnerability matchers.
+	ctx, span := tracer.Start(ctx, "Matcher.Vulnerable")
+	defer span.End()
 
 	if vuln.FixedInVersion == "" {
 		return true, nil

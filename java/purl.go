@@ -18,6 +18,8 @@ const (
 
 // GeneratePURL generates a Maven PURL for a given [claircore.IndexRecord].
 func GeneratePURL(ctx context.Context, ir *claircore.IndexRecord) (packageurl.PackageURL, error) {
+	ctx, span := tracer.Start(ctx, "GeneratePURL")
+	defer span.End()
 	// The PURL examples in the spec show that the group ID is used
 	// as the namespace for Maven PURLs, so split the package name on the colon.
 	// https://github.com/package-url/purl-spec?tab=readme-ov-file#some-purl-examples
@@ -35,6 +37,8 @@ func GeneratePURL(ctx context.Context, ir *claircore.IndexRecord) (packageurl.Pa
 
 // ParsePURL parses a Maven PURL into a list of [claircore.IndexRecord]s.
 func ParsePURL(ctx context.Context, purl packageurl.PackageURL) ([]*claircore.IndexRecord, error) {
+	ctx, span := tracer.Start(ctx, "ParsePURL")
+	defer span.End()
 	return []*claircore.IndexRecord{
 		{
 			Package: &claircore.Package{

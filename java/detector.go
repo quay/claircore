@@ -36,6 +36,8 @@ func (*Detector) Kind() string { return "repository" }
 
 // Scan implements [indexer.RepositoryScanner].
 func (*Detector) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircore.Repository, error) {
+	ctx, span := tracer.Start(ctx, "Detector.Scan")
+	defer span.End()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

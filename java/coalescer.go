@@ -14,6 +14,8 @@ import (
 type coalescer struct{}
 
 func (*coalescer) Coalesce(ctx context.Context, ls []*indexer.LayerArtifacts) (*claircore.IndexReport, error) {
+	ctx, span := tracer.Start(ctx, "coalescer.Coalesce")
+	defer span.End()
 	ir := &claircore.IndexReport{
 		Environments: map[string][]*claircore.Environment{},
 		Packages:     map[string]*claircore.Package{},
@@ -76,6 +78,8 @@ type sbomClaims struct {
 }
 
 func newSbomClaims(ctx context.Context, ls []*indexer.LayerArtifacts) sbomClaims {
+	ctx, span := tracer.Start(ctx, "newSbomClaims")
+	defer span.End()
 	c := sbomClaims{
 		path:   map[string]struct{}{},
 		sha1:   map[string]struct{}{},
@@ -147,6 +151,8 @@ func hintHasCPE(pkg *claircore.Package) bool {
 }
 
 func sbomRepositoryIDs(ctx context.Context, pkg *claircore.Package, repos []*claircore.Repository) []string {
+	ctx, span := tracer.Start(ctx, "sbomRepositoryIDs")
+	defer span.End()
 	q, err := url.ParseQuery(pkg.RepositoryHint)
 	if err != nil {
 		slog.DebugContext(ctx, "sbom repository hint", "reason", err)
