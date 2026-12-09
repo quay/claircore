@@ -1,4 +1,5 @@
 java: skip cyclonedx documents with no components
 
-It is possible that in the wild we will see CycloneDX documents that do
-we cannot parse and find components in, this should not have ben an error.
+It is possible that in the wild we will see CycloneDX documents that claircore
+cannot parse and/or find components in, this shouldn't be an error. This patch
+catches SBOM parsing errors and logs them instead of erroring out.
