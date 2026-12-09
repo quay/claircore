@@ -1,0 +1,9 @@
+java: account for SBOM documents that have provides and root level CPEs
+
+CycloneDX SBOMs embedded in image layers were expected to follow two distinct patterns:
+All components in the document took the root application component's CPE (EAP style) or
+the SBOM included excluded frameworks that used the documents dependencies to inform the
+parser which components it was associated with. There are now examples where the pattern
+can be mixed: a root level CPE component and dependencies for specific components in the
+dependencies section. This patch accounts for this mixed scenario instead of assuming
+one or the other.
