@@ -41,16 +41,36 @@ func TestFormatFromName(t *testing.T) {
 	}
 }
 
-func TestLoadNoRoot(t *testing.T) {
+func TestLoadCDXErrors(t *testing.T) {
 	ctx := test.Logging(t)
-	for _, doc := range []string{
-		`{"bomFormat":"CycloneDX","specVersion":"1.6"}`,
-		`{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{}}`,
+	for _, tc := range []struct {
+		name string
+		path string
+		want error
+	}{
+		{"Unreadable", "testdata/unreadable.cdx.json", ErrParse},
+		{"MissingComponents", "testdata/no-components/missing.cdx.json", ErrNoComponents},
+		{"EmptyComponents", "testdata/no-components/empty.cdx.json", ErrNoComponents},
+		{"NoComponentsNoRoot", "testdata/no-components/no-root.cdx.json", ErrNoComponents},
+		{"MissingDependencies", "testdata/no-dependencies/missing.cdx.json", ErrNoDependencies},
+		{"EmptyDependencies", "testdata/no-dependencies/empty.cdx.json", ErrNoDependencies},
+		{"NoRoot", "testdata/no-root.cdx.json", ErrBadFormat},
 	} {
-		_, err := LoadCDX(ctx, bytes.NewReader([]byte(doc)), cyclonedx.BOMFileFormatJSON)
-		if !errors.Is(err, ErrBadFormat) {
-			t.Fatalf("%s: got %v", doc, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := os.Open(tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			format, err := FormatFromName(f.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			seq, err := LoadCDX(ctx, f, format)
+			if seq != nil || !errors.Is(err, tc.want) {
+				t.Fatalf("seq=%v err=%v", seq != nil, err)
+			}
+		})
 	}
 }
 

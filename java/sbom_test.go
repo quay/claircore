@@ -269,6 +269,70 @@ func TestSBOMKeepsNamedJars(t *testing.T) {
 	}
 }
 
+func TestSkippedSBOMDoesNotFailLayer(t *testing.T) {
+	ctx := test.Logging(t)
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"NoComponents", "bom/testdata/no-components/empty.cdx.json"},
+		{"NoDependencies", "bom/testdata/no-dependencies/empty.cdx.json"},
+		{"Unreadable", "bom/testdata/unreadable.cdx.json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			doc, err := os.ReadFile(tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(root, "sbom.cdx.json"), doc)
+			writeZip(t, filepath.Join(root, "lib/example-1.2.3.jar"), map[string]string{
+				"placeholder.txt": "example",
+			})
+
+			var l claircore.Layer
+			desc := claircore.LayerDescription{
+				Digest:    test.RandomSHA256Digest(t).String(),
+				URI:       "file://" + root,
+				MediaType: "application/vnd.claircore.filesystem",
+				Headers:   map[string][]string{},
+			}
+			if err := l.Init(ctx, &desc, nil); err != nil {
+				t.Fatalf("init layer: %v", err)
+			}
+			t.Cleanup(func() {
+				if err := l.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+
+			pkgs, err := new(Scanner).Scan(ctx, &l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var found bool
+			for _, pkg := range pkgs {
+				if strings.HasPrefix(pkg.PackageDB, "sbom:") {
+					t.Errorf("indexed SBOM package %s %s", pkg.Name, pkg.Version)
+				}
+				if pkg.Name == "example" && pkg.Version == "1.2.3" && pkg.Filepath == "lib/example-1.2.3.jar" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("jar was not indexed: %+v", pkgs)
+			}
+			repos, err := new(Detector).Scan(ctx, &l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(repos) != 0 {
+				t.Fatalf("repositories: %+v", repos)
+			}
+		})
+	}
+}
+
 func assertSBOM(t *testing.T, pkg *claircore.Package, name, filepath, coveredPath, sha256sum string) {
 	t.Helper()
 	if pkg == nil {

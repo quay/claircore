@@ -1,0 +1,12 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/a/b@1",
+      "name": "b",
+      "purl": "pkg:maven/a/b@1"
+    }
+  ]
+}

@@ -33,6 +33,19 @@ var (
 	// framework component or on the root component. Callers should ignore the
 	// document and continue scanning.
 	ErrNoProduct = errors.New("java/bom: no product CPE")
+
+	// ErrNoComponents is returned when a document has no component inventory.
+	// Callers should ignore the document and continue scanning.
+	ErrNoComponents = errors.New("java/bom: no components")
+
+	// ErrNoDependencies is returned when a document has no dependency graph.
+	// Callers should ignore the document and continue scanning. Components in
+	// that document are not indexed.
+	ErrNoDependencies = errors.New("java/bom: no dependencies")
+
+	// ErrParse is returned when a document cannot be decoded.
+	// Callers should ignore the document and continue scanning.
+	ErrParse = errors.New("java/bom: cannot parse document")
 )
 
 // FormatFromName reports the encoding named by a CycloneDX filename.
@@ -89,18 +102,20 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 	}
 	var doc cyclonedx.BOM
 	dec := cyclonedx.NewBOMDecoder(rd, format)
+	// It is possible that in the wild we will see CycloneDX documents that we
+	// cannot parse and find components in, this should not be an error.
 	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("java/bom: loading CycloneDX: %w", err)
+		return nil, fmt.Errorf("%w: %v", ErrParse, err)
+	}
+	if doc.Components == nil || len(*doc.Components) == 0 {
+		return nil, ErrNoComponents
 	}
 	if doc.Metadata == nil || doc.Metadata.Component == nil {
 		return nil, formatError("no root component")
 	}
 	root := doc.Metadata.Component
-	if doc.Components == nil || len(*doc.Components) == 0 {
-		return nil, formatError("no components")
-	}
 	if doc.Dependencies == nil || len(*doc.Dependencies) == 0 {
-		return nil, formatError("no dependencies")
+		return nil, ErrNoDependencies
 	}
 	cmps := *doc.Components
 	deps := *doc.Dependencies

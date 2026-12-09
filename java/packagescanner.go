@@ -202,11 +202,21 @@ func (s *Scanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircor
 			return nil, err
 		}
 		seq, err := bom.LoadCDX(ctx, bytes.NewReader(buf.Bytes()), format)
-		if errors.Is(err, bom.ErrNoProduct) {
+		switch {
+		case err == nil:
+		case errors.Is(err, bom.ErrNoProduct):
 			log.DebugContext(ctx, "skipping SBOM with no product CPE")
 			continue
-		}
-		if err != nil {
+		case errors.Is(err, bom.ErrNoComponents):
+			log.DebugContext(ctx, "skipping SBOM with no components")
+			continue
+		case errors.Is(err, bom.ErrNoDependencies):
+			log.DebugContext(ctx, "skipping SBOM with no dependencies")
+			continue
+		case errors.Is(err, bom.ErrParse):
+			log.DebugContext(ctx, "skipping SBOM that cannot be parsed")
+			continue
+		default:
 			return nil, err
 		}
 		sbomDup[k] = struct{}{}

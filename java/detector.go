@@ -81,11 +81,21 @@ func (*Detector) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircore
 				return nil, err
 			}
 			pkgs, err := bom.LoadCDX(ctx, bytes.NewReader(buf), format)
-			if errors.Is(err, bom.ErrNoProduct) {
+			switch {
+			case err == nil:
+			case errors.Is(err, bom.ErrNoProduct):
 				slog.DebugContext(ctx, "skipping SBOM with no product CPE", "path", p)
 				continue
-			}
-			if err != nil {
+			case errors.Is(err, bom.ErrNoComponents):
+				slog.DebugContext(ctx, "skipping SBOM with no components", "path", p)
+				continue
+			case errors.Is(err, bom.ErrNoDependencies):
+				slog.DebugContext(ctx, "skipping SBOM with no dependencies", "path", p)
+				continue
+			case errors.Is(err, bom.ErrParse):
+				slog.DebugContext(ctx, "skipping SBOM that cannot be parsed", "path", p)
+				continue
+			default:
 				return nil, err
 			}
 			for bp, err := range pkgs {

@@ -524,24 +524,67 @@ func TestExtractSBOM(t *testing.T) {
 	ctx := test.Logging(t)
 
 	t.Run("gz", func(t *testing.T) {
+		doc, err := os.ReadFile("../bom/testdata/eap-xp.cdx.json")
+		if err != nil {
+			t.Fatal(err)
+		}
 		var raw bytes.Buffer
 		zw := gzip.NewWriter(&raw)
-		if _, err := zw.Write([]byte("{")); err != nil {
+		if _, err := zw.Write(doc); err != nil {
 			t.Fatal(err)
 		}
 		if err := zw.Close(); err != nil {
 			t.Fatal(err)
 		}
 		z := zipMember(t, "META-INF/sbom/app.cdx.json.gz", raw.Bytes())
-		_, err := extractSBOM(ctx, srcPath{"app.jar"}, z)
-		if errors.Is(err, errUnpopulated) {
+		infos, err := extractSBOM(ctx, srcPath{"app.jar"}, z)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(infos) == 0 {
 			t.Fatal("gz member was skipped")
+		}
+	})
+
+	t.Run("Unreadable", func(t *testing.T) {
+		doc, err := os.ReadFile("../bom/testdata/unreadable.cdx.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zipMember(t, "META-INF/sbom/app.cdx.json", doc)
+		_, err = extractSBOM(ctx, srcPath{"app.jar"}, z)
+		if !errors.Is(err, errUnpopulated) {
+			t.Fatalf("got %v, want unpopulated", err)
 		}
 	})
 
 	t.Run("gzipSuffix", func(t *testing.T) {
 		z := zipMember(t, "META-INF/sbom/app.cdx.json.gzip", []byte("{}"))
 		_, err := extractSBOM(ctx, srcPath{"app.jar"}, z)
+		if !errors.Is(err, errUnpopulated) {
+			t.Fatalf("got %v, want unpopulated", err)
+		}
+	})
+
+	t.Run("NoComponents", func(t *testing.T) {
+		doc, err := os.ReadFile("../bom/testdata/no-components/empty.cdx.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zipMember(t, "META-INF/sbom/app.cdx.json", doc)
+		_, err = extractSBOM(ctx, srcPath{"app.jar"}, z)
+		if !errors.Is(err, errUnpopulated) {
+			t.Fatalf("got %v, want unpopulated", err)
+		}
+	})
+
+	t.Run("NoDependencies", func(t *testing.T) {
+		doc, err := os.ReadFile("../bom/testdata/no-dependencies/empty.cdx.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zipMember(t, "META-INF/sbom/app.cdx.json", doc)
+		_, err = extractSBOM(ctx, srcPath{"app.jar"}, z)
 		if !errors.Is(err, errUnpopulated) {
 			t.Fatalf("got %v, want unpopulated", err)
 		}

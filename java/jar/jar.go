@@ -203,6 +203,7 @@ func ProductCPEs(ctx context.Context, z *zip.Reader) ([]cpe.WFN, error) {
 	}
 	return out, nil
 }
+
 // ExtractSBOM looks for CycloneDX JSON and XML files underneath "META-INF/sbom/" and
 // attempts to read them using the Red Hat-flavored rules in the "bom" package.
 //
@@ -271,10 +272,14 @@ func extractSBOM(ctx context.Context, name srcPath, z *zip.Reader) ([]Info, erro
 			return nil, mkErr("loading SBoM", err)
 		}
 		pkgs, err := bom.LoadCDX(ctx, bytes.NewReader(b), format)
-		if errors.Is(err, bom.ErrNoProduct) {
+		switch {
+		case err == nil:
+		case errors.Is(err, bom.ErrNoProduct),
+			errors.Is(err, bom.ErrNoComponents),
+			errors.Is(err, bom.ErrNoDependencies),
+			errors.Is(err, bom.ErrParse):
 			continue
-		}
-		if err != nil {
+		default:
 			return nil, mkErr("loading SBoM", err)
 		}
 		for pkg, err := range pkgs {

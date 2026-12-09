@@ -1,0 +1,12 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "app",
+      "bom-ref": "app",
+      "cpe": "cpe:/a:redhat:quarkus:3"
+    }
+  }
+}
