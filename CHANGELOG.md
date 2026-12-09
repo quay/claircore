@@ -1,3 +1,75 @@
+<a name="v1.6.6"></a>
+## [v1.6.6] - 2026-12-09
+[v1.6.6]: https://github.com/quay/claircore/compare/v1.6.5...v1.6.6
+
+- java: skip cyclonedx documents with no components
+  <details>
+  It is possible that in the wild we will see CycloneDX documents that do
+  we cannot parse and find components in, this should not have ben an error.
+  </details>
+
+- datastore: create enrichment update_operation in txn
+  <details>
+  The enrichment update_operation row was created and committed before the
+  transaction that inserts its enrichment records. If another matcher
+  refreshed latest_update_operations during that window, it selected the new
+  update_operation before any of its records were committed, and
+  GetEnrichment returned nothing until the load finished. If the load failed
+  or was interrupted, the empty update_operation stayed behind and kept
+  enrichments empty until the next successful update.
+  
+  This patch creates the update_operation in the same transaction as the enrichment
+  inserts, so a refresh can only see it after its records commit, and a
+  failed load leaves nothing behind.
+  </details>
+
+- java: account for SBOM documents that have provides and root level CPEs
+  <details>
+  CycloneDX SBOMs embedded in image layers were expected to follow two distinct patterns:
+  All components in the document took the root application component's CPE (EAP style) or
+  the SBOM included excluded frameworks that used the documents dependencies to inform the
+  parser which components it was associated with. There are now examples where the pattern
+  can be mixed: a root level CPE component and dependencies for specific components in the
+  dependencies section. This patch accounts for this mixed scenario instead of assuming
+  one or the other.
+  </details>
+
+<a name="v1.6.6"></a>
+## [v1.6.6] - 2026-12-09
+[v1.6.6]: https://github.com/quay/claircore/compare/v1.6.5...v1.6.6
+
+- java: skip cyclonedx documents with no components
+  <details>
+  It is possible that in the wild we will see CycloneDX documents that do
+  we cannot parse and find components in, this should not have ben an error.
+  </details>
+
+- datastore: create enrichment update_operation in txn
+  <details>
+  The enrichment update_operation row was created and committed before the
+  transaction that inserts its enrichment records. If another matcher
+  refreshed latest_update_operations during that window, it selected the new
+  update_operation before any of its records were committed, and
+  GetEnrichment returned nothing until the load finished. If the load failed
+  or was interrupted, the empty update_operation stayed behind and kept
+  enrichments empty until the next successful update.
+  
+  This patch creates the update_operation in the same transaction as the enrichment
+  inserts, so a refresh can only see it after its records commit, and a
+  failed load leaves nothing behind.
+  </details>
+
+- java: account for SBOM documents that have provides and root level CPEs
+  <details>
+  CycloneDX SBOMs embedded in image layers were expected to follow two distinct patterns:
+  All components in the document took the root application component's CPE (EAP style) or
+  the SBOM included excluded frameworks that used the documents dependencies to inform the
+  parser which components it was associated with. There are now examples where the pattern
+  can be mixed: a root level CPE component and dependencies for specific components in the
+  dependencies section. This patch accounts for this mixed scenario instead of assuming
+  one or the other.
+  </details>
+
 <a name="v1.6.5"></a>
 ## [v1.6.5] - 2026-11-20
 [v1.6.5]: https://github.com/quay/claircore/compare/v1.6.4...v1.6.5
