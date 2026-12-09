@@ -47,6 +47,7 @@ func (u *Updater) DeltaParse(ctx context.Context, contents io.ReadCloser) ([]*cl
 	deleted := []string{}
 
 	p := NewParser(u.parserOpts()...)
+	defer p.Metrics(ctx)
 	r := bufio.NewReader(snappy.NewReader(contents))
 	sz := 0
 	for b, err := r.ReadBytes('\n'); err == nil; b, err = r.ReadBytes('\n') {
@@ -94,6 +95,7 @@ type Parser struct {
 	productIDInLinks     bool
 	ignoreKernelPackages bool
 	fixedInCEL           cel.Program
+	metrics              parseMetrics
 }
 
 // ParserOption is a functional option for [Parser].
@@ -172,7 +174,15 @@ func NewParser(opts ...ParserOption) *Parser {
 	for _, o := range opts {
 		o(p)
 	}
+	p.metrics.Init()
 	return p
+}
+
+// Metrics submits metrics collected by the Parser's operations.
+//
+// Metrics are always collected, but only submitted when this method is called.
+func (p *Parser) Metrics(ctx context.Context) {
+	p.metrics.Submit(ctx)
 }
 
 // Parse parses a single RHEL CSAF/VEX document and returns claircore vulnerabilities.
@@ -200,6 +210,7 @@ var errDeleted = errors.New("deleted")
 //
 // If the documented is marked as "deleted", [errDeleted] is reported.
 func (p *Parser) parseDoc(ctx context.Context, doc []byte) (string, []*claircore.Vulnerability, error) {
+	defer p.metrics.ProcessedDocument(ctx)
 	c, err := csaf.Parse(bytes.NewReader(doc))
 	if err != nil {
 		return "", nil, fmt.Errorf("error parsing CSAF: %w", err)
@@ -379,6 +390,7 @@ func (p *Parser) creator(name string, doc *csaf.CSAF) *creator {
 		productIDInLinks:     p.productIDInLinks,
 		ignoreKernelPackages: p.ignoreKernelPackages,
 		fixedInCEL:           p.fixedInCEL,
+		metrics:              &p.metrics,
 	}
 }
 
@@ -397,6 +409,7 @@ type creator struct {
 	productIDInLinks     bool
 	ignoreKernelPackages bool
 	fixedInCEL           cel.Program
+	metrics              *parseMetrics
 }
 
 // SkipReason records the reason a "product_id" is going to be skipped for the
@@ -496,7 +509,8 @@ func (c *creator) Status(ctx context.Context, v *csaf.Vulnerability, which strin
 			repo := c.product.Get(repoID)
 			if repo == nil || pkg == nil {
 				// Should never get here, error in data.
-				log.WarnContext(ctx, "could not find product(s) in product tree",
+				log.WarnContext(
+					ctx, "could not find product(s) in product tree",
 					slog.Group("package", "id", pkgID, "found", pkg != nil),
 					slog.Group("repo", "id", repoID, "found", repo != nil),
 				)
@@ -533,7 +547,8 @@ func (c *creator) Status(ctx context.Context, v *csaf.Vulnerability, which strin
 			}
 			if purl == nil || wfn == nil {
 				// Should never get here, error in data.
-				log.WarnContext(ctx, "could not find needed identification helpers",
+				log.WarnContext(
+					ctx, "could not find needed identification helpers",
 					slog.Group("package", "id", pkgID, "helper", "purl", "found", purl != nil),
 					slog.Group("repo", "id", repoID, "helper", "cpe", "found", wfn != nil),
 				)
@@ -811,12 +826,12 @@ func (c *creator) knownAffectedVulnerabilities(ctx context.Context, v *csaf.Vuln
 
 		pkgName, err := st.PackageName()
 		if err != nil {
-			log.WarnContext(ctx, "bad purl", "reason", err, "purl", st.PURL, "missing", "PackageName")
+			c.metrics.BadPurlPackageName(ctx, c.docLink, st.PURL, err)
 			continue
 		}
 		modName, err := st.Module()
 		if err != nil {
-			log.WarnContext(ctx, "bad purl", "reason", err, "purl", st.PURL, "missing", "ModuleName")
+			c.metrics.BadPurlModuleName(ctx, c.docLink, st.PURL, err)
 			continue
 		}
 		var sev string
@@ -961,17 +976,17 @@ func (c *creator) fixedVulnerabilities(ctx context.Context, v *csaf.Vulnerabilit
 		if created {
 			fixedIn, err := c.FixedInVersion(st.PURL)
 			if err != nil {
-				log.WarnContext(ctx, "bad purl", "reason", err, "purl", st.PURL, "missing", "FixedInVersion")
+				c.metrics.BadPurlFixedInVersion(ctx, c.docLink, st.PURL, err)
 				continue
 			}
 			pkgName, err := st.PackageName()
 			if err != nil {
-				log.WarnContext(ctx, "bad purl", "reason", err, "purl", st.PURL, "missing", "PackageName")
+				c.metrics.BadPurlPackageName(ctx, c.docLink, st.PURL, err)
 				continue
 			}
 			modName, err := st.Module()
 			if err != nil {
-				log.WarnContext(ctx, "bad purl", "reason", err, "purl", st.PURL, "missing", "ModuleName")
+				c.metrics.BadPurlModuleName(ctx, c.docLink, st.PURL, err)
 				continue
 			}
 			sev, err := cvssVectorFromScore(st.Score)
@@ -1086,12 +1101,12 @@ func (c *creator) knownNotAffectedVulnerabilities(ctx context.Context, v *csaf.V
 		if created {
 			pkgName, err := st.PackageName()
 			if err != nil {
-				log.WarnContext(ctx, "bad purl", "reason", err, "purl", st.PURL, "missing", "PackageName")
+				c.metrics.BadPurlPackageName(ctx, c.docLink, st.PURL, err)
 				continue
 			}
 			modName, err := st.Module()
 			if err != nil {
-				log.WarnContext(ctx, "bad purl", "reason", err, "purl", st.PURL, "missing", "ModuleName")
+				c.metrics.BadPurlModuleName(ctx, c.docLink, st.PURL, err)
 				continue
 			}
 
