@@ -1,0 +1,4 @@
+java: skip cyclonedx documents with no components
+
+It is possible that in the wild we will see CycloneDX documents that do
+we cannot parse and find components in, this should not have ben an error.
