@@ -369,6 +369,16 @@ func TestParseFixedEntriesWithOptionalScores(t *testing.T) {
 			ProductIDs: []string{"9Base-RHOSE-4.16:cri-tools-0:1.29.0-3.1.el9.x86_64"},
 			CVSSV3:     &csaf.CVSSV3{VectorString: vector, BaseScore: 5.9},
 		}}, wantVector: vector, wantArch: "amd64|x86_64|aarch64", wantImpact: claircore.Medium},
+		{name: "malformed vector after valid vector", scores: []csaf.Score{
+			{
+				ProductIDs: []string{"9Base-RHOSE-4.16:cri-tools-0:1.29.0-3.1.el9.x86_64"},
+				CVSSV3:     &csaf.CVSSV3{VectorString: vector, BaseScore: 5.9},
+			},
+			{
+				ProductIDs: []string{"9Base-RHOSE-4.16:cri-tools-0:1.29.0-3.1.el9.aarch64"},
+				CVSSV3:     &csaf.CVSSV3{VectorString: "invalid", BaseScore: 5.9},
+			},
+		}, wantVector: vector, wantArch: "amd64|x86_64|aarch64", wantImpact: claircore.Medium},
 		{name: "malformed vector", scores: []csaf.Score{{
 			ProductIDs: []string{"9Base-RHOSE-4.16:cri-tools-0:1.29.0-3.1.el9.aarch64"},
 			CVSSV3:     &csaf.CVSSV3{VectorString: "invalid", BaseScore: 5.9},
