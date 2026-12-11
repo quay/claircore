@@ -66,7 +66,8 @@ Some terminology:
 
 - LSN:
   Log Sequence Number -- Needed for detecting stale writes, I think.
-  This package just checks that it's consistent.
+  This package checks that initialized pages have a consistent LSN.
+  Unwritten hash buckets have no LSN to check.
 
 Note that the page type always falls in byte 25 -- very clever.
 
@@ -377,6 +378,23 @@ func (db *PackageDB) readHashpage(pg *io.SectionReader) (hashpage, error) {
 	var h hashpage
 	if err := binary.Read(pg, db.ord, &h); err != nil {
 		return h, fmt.Errorf("bdb: error reading hashpage: %w", err)
+	}
+	if h == (hashpage{}) {
+		// Berkeley DB creates only the final bucket of a new hash database
+		// on disk. Intervening buckets read as zeroes; __ham_pgin initializes
+		// them as empty hash pages without requiring the metadata's LSN.
+		// Require a complete, zero-filled page, rather than treating arbitrary
+		// nonzero data with an invalid page number as an empty bucket.
+		buf := make([]byte, db.m.PageSize)
+		if _, err := pg.ReadAt(buf, 0); err != nil {
+			return h, fmt.Errorf("bdb: error reading uninitialized hashpage: %w", err)
+		}
+		for _, b := range buf {
+			if b != 0 {
+				return h, errors.New("bdb: nonzero data in uninitialized hashpage")
+			}
+		}
+		return hashpage{Type: PageTypeHash}, nil
 	}
 	if got, want := h.LSN, db.m.LSN; got != want {
 		return h, fmt.Errorf("bdb: stale lsn: %016x != %016x", got, want)
