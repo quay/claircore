@@ -24,6 +24,8 @@ const (
 // GeneratePURL generates a PURL for a Debian package in the format:
 // pkg:deb/debian/<package-name>@<package-version>?arch=<package-arch>&distro=debian-<distro-versionID>
 func GeneratePURL(ctx context.Context, r *claircore.IndexRecord) (packageurl.PackageURL, error) {
+	ctx, span := tracer.Start(ctx, "GeneratePURL")
+	defer span.End()
 	var distro string
 	if r.Distribution != nil {
 		// This completely ignores the version code name e.g. "debian-13".
@@ -43,6 +45,8 @@ func GeneratePURL(ctx context.Context, r *claircore.IndexRecord) (packageurl.Pac
 
 // ParsePURL parses a PURL for a Debian package into a list of IndexRecords.
 func ParsePURL(ctx context.Context, purl packageurl.PackageURL) ([]*claircore.IndexRecord, error) {
+	ctx, span := tracer.Start(ctx, "ParsePURL")
+	defer span.End()
 	dq := purl.Qualifiers.Map()[PURLDistroQualifier]
 	distroParts := strings.SplitN(dq, "-", 2)
 	if len(distroParts) != 2 {
