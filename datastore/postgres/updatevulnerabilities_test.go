@@ -436,9 +436,35 @@ func TestUpdateVulnerabilitiesChunked(t *testing.T) {
 	// boundaries and leaves a remainder for the final flush.
 	const vulnCt = 1200
 	vulns := genAliasVulns(t.Name(), vulnCt)
+	// Reuse the same identity in both pivot tables in the first and last flush.
+	vulns[0].Self = vulns[0].Aliases[0]
+	vulns[vulnCt-1].Self = vulns[0].Self
+	// This alias shares a name with the common alias, but has a different namespace.
+	vulns[0].Aliases[1] = claircore.Alias{Space: unique.Make("CVE"), Name: sharedAliasName}
 
+	// This test has its own database. Each insert attempt uses one alias ID,
+	// even on conflict. Before the first call, last_value is the next ID.
+	readAliasSequence := func() int64 {
+		t.Helper()
+		var lastValue int64
+		var isCalled bool
+		if err := pool.QueryRow(ctx, `SELECT last_value, is_called FROM alias_id_seq`).Scan(&lastValue, &isCalled); err != nil {
+			t.Fatalf("reading alias sequence: %v", err)
+		}
+		if !isCalled {
+			return lastValue - 1
+		}
+		return lastValue
+	}
+	before := readAliasSequence()
 	if _, err := store.UpdateVulnerabilities(ctx, t.Name(), driver.Fingerprint(uuid.New().String()), vulns); err != nil {
 		t.Fatalf("UpdateVulnerabilities: %v", err)
+	}
+	// The three flushes have 500, 500, and 200 distinct per-finding aliases,
+	// plus 499, 500, and 199 distinct self IDs, and one shared ID each.
+	const wantAttempts = 1000 + 1001 + 400
+	if got := readAliasSequence() - before; got != wantAttempts {
+		t.Errorf("alias insert attempts: got %d, want %d", got, wantAttempts)
 	}
 
 	checks := []struct {
@@ -461,19 +487,38 @@ func TestUpdateVulnerabilitiesChunked(t *testing.T) {
 		}
 	}
 
-	// The shared alias row is created during the first chunk; vulnerabilities
-	// in later chunks must still link to it.
-	var sharedCt int
+	// Every finding must link to the same GHSA ID, including findings in later flushes.
+	var sharedCt, aliasIDs, selfCt int
 	err := pool.QueryRow(ctx, `
-		SELECT count(*)
-		FROM vulnerability_alias va
-			JOIN vuln v ON va.vulnerability = v.id
-			JOIN alias a ON va.alias = a.id
-		WHERE v.updater = $1 AND a.name = $2`, t.Name(), sharedAliasName).Scan(&sharedCt)
+		SELECT
+		  count(*) FILTER (
+		    WHERE
+		      n.namespace = 'GHSA'
+		  ),
+		  count(DISTINCT a.id),
+		  count(*) FILTER (
+		    WHERE
+		      vs.self = a.id
+		  )
+		FROM
+		  vulnerability_alias va
+		  JOIN vuln v ON va.vulnerability = v.id
+		  JOIN alias a ON va.alias = a.id
+		  JOIN alias_namespace n ON a.namespace = n.id
+		  LEFT JOIN vulnerability_self vs ON vs.vulnerability = v.id
+		WHERE
+		  v.updater = $1
+		  AND a.name = $2`, t.Name(), sharedAliasName).Scan(&sharedCt, &aliasIDs, &selfCt)
 	if err != nil {
 		t.Fatalf("counting shared alias links: %v", err)
 	}
 	if sharedCt != vulnCt {
 		t.Errorf("shared alias links: got %d, want %d", sharedCt, vulnCt)
+	}
+	if aliasIDs != 2 {
+		t.Errorf("alias IDs for the shared name in two namespaces: got %d, want 2", aliasIDs)
+	}
+	if selfCt != 2 {
+		t.Errorf("shared alias links matching self links: got %d, want 2", selfCt)
 	}
 }
