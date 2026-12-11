@@ -230,7 +230,7 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 				}
 				cpesOf[cm.BOMRef] = cpes
 			}
-			if !strings.HasPrefix(cm.PackageURL, `pkg:maven/`) {
+			if !acceptedPURL(cm.PackageURL) {
 				skip.Add(cm.PackageURL)
 				return true
 			}
@@ -338,6 +338,11 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 
 func excludedFramework(cm *cyclonedx.Component) bool {
 	return cm.Type == cyclonedx.ComponentTypeFramework && cm.Scope == cyclonedx.ScopeExcluded
+}
+
+// acceptedPURL reports whether a CycloneDX purl is recorded as a package.
+func acceptedPURL(purl string) bool {
+	return strings.HasPrefix(purl, "pkg:maven/") || strings.HasPrefix(purl, "pkg:npm/")
 }
 
 // productWFNs returns the product CPEs on a framework component.

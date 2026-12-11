@@ -1,0 +1,49 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "app",
+      "bom-ref": "app",
+      "cpe": "cpe:/a:redhat:jboss_enterprise_application_platform:8.1"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.example/lib@1",
+      "name": "lib",
+      "purl": "pkg:maven/org.example/lib@1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/js-cookie@3.0.8",
+      "name": "js-cookie",
+      "purl": "pkg:npm/js-cookie@3.0.8"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40angular/core@9.1.0",
+      "name": "@angular/core",
+      "purl": "pkg:npm/%40angular/core@9.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/foo@1",
+      "name": "foo",
+      "purl": "pkg:generic/foo@1"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "app",
+      "dependsOn": [
+        "pkg:maven/org.example/lib@1",
+        "pkg:npm/js-cookie@3.0.8",
+        "pkg:npm/%40angular/core@9.1.0",
+        "pkg:generic/foo@1"
+      ]
+    }
+  ]
+}

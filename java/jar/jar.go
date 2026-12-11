@@ -178,9 +178,18 @@ Finish:
 
 // TODO(hank) All these functions that return a slice should return an iterator.
 
+// ProductCPE is a product CPE from an embedded CycloneDX component and the
+// purl type of that component. Type is empty when the component has no purl.
+// The same CPE is returned once per purl type, so a Maven component and an
+// npm component that share a product stay distinguishable.
+type ProductCPE struct {
+	WFN  cpe.WFN
+	Type string
+}
+
 // ProductCPEs returns product CPEs from CycloneDX documents under META-INF/sbom/.
 // A jar with no such document returns a nil slice.
-func ProductCPEs(ctx context.Context, z *zip.Reader) ([]cpe.WFN, error) {
+func ProductCPEs(ctx context.Context, z *zip.Reader) ([]ProductCPE, error) {
 	infos, err := extractSBOM(ctx, srcPath{"."}, z)
 	switch {
 	case errors.Is(err, nil):
@@ -189,16 +198,16 @@ func ProductCPEs(ctx context.Context, z *zip.Reader) ([]cpe.WFN, error) {
 	default:
 		return nil, err
 	}
-	var out []cpe.WFN
+	var out []ProductCPE
 	seen := make(map[string]struct{})
 	for _, info := range infos {
 		for _, w := range info.CPEs {
-			s := w.String()
-			if _, ok := seen[s]; ok {
+			k := info.PURLType + "\x00" + w.String()
+			if _, ok := seen[k]; ok {
 				continue
 			}
-			seen[s] = struct{}{}
-			out = append(out, w)
+			seen[k] = struct{}{}
+			out = append(out, ProductCPE{WFN: w, Type: info.PURLType})
 		}
 	}
 	return out, nil
@@ -540,6 +549,9 @@ type Info struct {
 	SHA256 []byte
 	// Location is the component path from an embedded SBOM, when one is recorded.
 	Location string
+	// PURLType is the package URL type of an embedded SBOM component.
+	// Empty for infos filled from a manifest, pom, or archive name.
+	PURLType string
 }
 
 func (i *Info) String() string {
@@ -593,6 +605,7 @@ func (i *Info) parseSBOM(ctx context.Context, pkg bom.Package) error {
 	i.Version = pkg.PURL.Version
 	i.CPEs = pkg.CPEs
 	i.Location = pkg.Location
+	i.PURLType = pkg.PURL.Type
 	return nil
 }
 

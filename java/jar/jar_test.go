@@ -685,6 +685,52 @@ func TestExtractSBOM(t *testing.T) {
 	})
 }
 
+func TestEmbeddedSBOMKeepsPURLType(t *testing.T) {
+	ctx := test.Logging(t)
+	const doc = `{
+	  "bomFormat": "CycloneDX",
+	  "specVersion": "1.6",
+	  "metadata": {"component": {
+	    "type": "application",
+	    "name": "app",
+	    "bom-ref": "app",
+	    "cpe": "cpe:/a:redhat:jboss_enterprise_application_platform:8.1"
+	  }},
+	  "components": [
+	    {"type": "library", "bom-ref": "pkg:maven/org.example/lib@1", "name": "lib", "purl": "pkg:maven/org.example/lib@1"},
+	    {"type": "library", "bom-ref": "pkg:npm/js-cookie@3.0.8", "name": "js-cookie", "purl": "pkg:npm/js-cookie@3.0.8"}
+	  ],
+	  "dependencies": [{"ref": "app", "dependsOn": [
+	    "pkg:maven/org.example/lib@1",
+	    "pkg:npm/js-cookie@3.0.8"
+	  ]}]
+	}`
+	z := zipMember(t, "META-INF/sbom/app.cdx.json", []byte(doc))
+	infos, err := extractSBOM(ctx, srcPath{"app.jar"}, z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotType := map[string]string{}
+	for _, info := range infos {
+		gotType[info.Name] = info.PURLType
+	}
+	if gotType["org.example:lib"] != "maven" || gotType["js-cookie"] != "npm" {
+		t.Fatalf("purl types: %v", gotType)
+	}
+
+	products, err := ProductCPEs(ctx, z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byType := map[string]string{}
+	for _, p := range products {
+		byType[p.Type] = p.WFN.String()
+	}
+	if byType["maven"] == "" || byType["maven"] != byType["npm"] {
+		t.Fatalf("product CPEs: %+v", products)
+	}
+}
+
 func zipMember(t *testing.T, name string, body []byte) *zip.Reader {
 	t.Helper()
 	var buf bytes.Buffer
