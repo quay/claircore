@@ -66,6 +66,8 @@ const MinSize = 22
 // The provided name is expected to be the full path within the layer to the jar
 // file being provided as "z".
 func Parse(ctx context.Context, name string, z *zip.Reader) ([]Info, error) {
+	ctx, span := tracer.Start(ctx, "Parse")
+	defer span.End()
 	return parse(log.With(ctx, "jar", name), srcPath{name}, z)
 }
 
@@ -93,6 +95,8 @@ func (p *srcPath) Pop() string {
 
 // Parse is the inner function that uses a srcPath to keep track of recursions.
 func parse(ctx context.Context, name srcPath, z *zip.Reader) ([]Info, error) {
+	ctx, span := tracer.Start(ctx, "parse")
+	defer span.End()
 	ctx = log.With(ctx, "name", name.String())
 
 	// This uses an admittedly non-idiomatic, C-like goto construction. We want
@@ -181,6 +185,8 @@ Finish:
 // ProductCPEs returns product CPEs from CycloneDX documents under META-INF/sbom/.
 // A jar with no such document returns a nil slice.
 func ProductCPEs(ctx context.Context, z *zip.Reader) ([]cpe.WFN, error) {
+	ctx, span := tracer.Start(ctx, "ProductCPEs")
+	defer span.End()
 	infos, err := extractSBOM(ctx, srcPath{"."}, z)
 	switch {
 	case errors.Is(err, nil):
@@ -210,6 +216,8 @@ func ProductCPEs(ctx context.Context, z *zip.Reader) ([]cpe.WFN, error) {
 // This function should transparently handle the file being gzipped in addition
 // to the zip compression.
 func extractSBOM(ctx context.Context, name srcPath, z *zip.Reader) ([]Info, error) {
+	ctx, span := tracer.Start(ctx, "extractSBOM")
+	defer span.End()
 	// Avoid using the fs interface for the odd (but observed) case where
 	// intermediate directories are not present.
 	dup := make(map[string]struct{})
@@ -309,6 +317,8 @@ func extractSBOM(ctx context.Context, name srcPath, z *zip.Reader) ([]Info, erro
 //
 // Reports NotAJar if the file doesn't exist.
 func extractManifest(ctx context.Context, name srcPath, z *zip.Reader) (Info, error) {
+	ctx, span := tracer.Start(ctx, "extractManifest")
+	defer span.End()
 	const manifestPath = `META-INF/MANIFEST.MF`
 	mf, err := z.Open(manifestPath)
 	switch {
@@ -333,6 +343,8 @@ func extractManifest(ctx context.Context, name srcPath, z *zip.Reader) (Info, er
 
 // ExtractProperties pulls pom.properties files out of the provided zip.
 func extractProperties(ctx context.Context, name srcPath, z *zip.Reader) ([]Info, error) {
+	ctx, span := tracer.Start(ctx, "extractProperties")
+	defer span.End()
 	const filename = "pom.properties"
 	mf, err := z.Open(`META-INF`)
 	switch {
@@ -386,6 +398,8 @@ func extractProperties(ctx context.Context, name srcPath, z *zip.Reader) ([]Info
 
 // ExtractInner recurses into anything that looks like a jar in "z".
 func extractInner(ctx context.Context, p srcPath, z *zip.Reader) ([]Info, error) {
+	ctx, span := tracer.Start(ctx, "extractInner")
+	defer span.End()
 	ctx = log.With(ctx, "parent", p.String())
 	var ret []Info
 	// Zips need random access, so allocate a buffer for any we find.
@@ -577,6 +591,8 @@ var errInsaneManifest = errors.New("jar manifest does not pass sanity checks")
 // transformations equivalent to the [bom.Package] → [claircore.Package]
 // transformation.
 func (i *Info) parseSBOM(ctx context.Context, pkg bom.Package) error {
+	ctx, span := tracer.Start(ctx, "Info.parseSBOM")
+	defer span.End()
 	for k, v := range pkg.Hashes {
 		switch k {
 		case bom.HashSHA1:
@@ -604,6 +620,8 @@ func (i *Info) parseSBOM(ctx context.Context, pkg bom.Package) error {
 // This also examines "Bundle" metadata, aka OSGI metadata, as described in the
 // spec: https://github.com/osgi/osgi/wiki/Release:-Bundle-Hook-Service-Specification-1.1
 func (i *Info) parseManifest(ctx context.Context, r io.Reader) error {
+	ctx, span := tracer.Start(ctx, "Info.parseManifest")
+	defer span.End()
 	tp := textproto.NewReader(bufio.NewReader(newMainSectionReader(r)))
 	hdr, err := tp.ReadMIMEHeader()
 	if err != nil {
@@ -805,6 +823,8 @@ var manifestVer = regexp.MustCompile(`[[:digit:]]+(\.[[:digit:]]+)*`)
 //
 // This is the best-case scenario.
 func (i *Info) parseProperties(ctx context.Context, r io.Reader) error {
+	ctx, span := tracer.Start(ctx, "Info.parseProperties")
+	defer span.End()
 	var group, artifact, version string
 	s := bufio.NewScanner(r)
 	for s.Scan() && (group == "" || artifact == "" || version == "") {

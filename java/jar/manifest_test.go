@@ -15,7 +15,8 @@ import (
 
 func TestParseManifest(t *testing.T) {
 	t.Parallel()
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 
 	md := os.DirFS("testdata/manifest")
 	fs, err := fs.ReadDir(md, ".")
@@ -47,10 +48,13 @@ func TestParseManifest(t *testing.T) {
 }
 
 func TestParseManifest_JenkinsPlugins(t *testing.T) {
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	var i Info
-	ctx := test.Logging(t)
 	for _, tc := range jenkinsPlugins {
 		t.Run(tc.Name, func(t *testing.T) {
+			ctx, span := tracer.Start(ctx, t.Name())
+			defer span.End()
 			err := i.parseManifest(ctx, strings.NewReader(tc.Contents))
 			if err != nil {
 				t.Fatal(err)

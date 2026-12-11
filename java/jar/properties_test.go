@@ -12,7 +12,8 @@ import (
 
 func TestParseProperties(t *testing.T) {
 	t.Parallel()
-	ctx := test.Logging(t)
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 
 	md := os.DirFS("testdata/properties")
 	fs, err := fs.ReadDir(md, ".")
