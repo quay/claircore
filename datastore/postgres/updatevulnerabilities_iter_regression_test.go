@@ -39,12 +39,13 @@ func TestUpdateVulnerabilitiesIterDuplicateHashesAcrossChunks(t *testing.T) {
 		Updater: t.Name(),
 		Name:    "CVE-2026-0001",
 		Package: &claircore.Package{Name: "duplicate-pkg"},
-		Self:    claircore.Alias{Space: unique.Make("CVE"), Name: "CVE-2026-0001"},
 	}
+	conflictingSelf := claircore.Alias{Space: unique.Make("CVE"), Name: "CVE-2026-conflicting-self"}
+	laterSelf := claircore.Alias{Space: unique.Make("CVE"), Name: "CVE-2026-later-self"}
 	vulns := []*claircore.Vulnerability{
-		{Updater: base.Updater, Name: base.Name, Package: base.Package, Self: base.Self,
+		{Updater: base.Updater, Name: base.Name, Package: base.Package,
 			Aliases: []claircore.Alias{{Space: unique.Make("GHSA"), Name: "GHSA-duplicate-first"}}},
-		{Updater: base.Updater, Name: base.Name, Package: base.Package, Self: base.Self,
+		{Updater: base.Updater, Name: base.Name, Package: base.Package, Self: conflictingSelf,
 			Aliases: []claircore.Alias{{Space: unique.Make("GHSA"), Name: "GHSA-duplicate-second"}}},
 	}
 	for i := range 498 {
@@ -61,7 +62,7 @@ func TestUpdateVulnerabilitiesIterDuplicateHashesAcrossChunks(t *testing.T) {
 		Updater: base.Updater,
 		Name:    base.Name,
 		Package: base.Package,
-		Self:    base.Self,
+		Self:    laterSelf,
 		Aliases: []claircore.Alias{{Space: unique.Make("GHSA"), Name: "GHSA-duplicate-third"}},
 	})
 
@@ -86,6 +87,132 @@ func TestUpdateVulnerabilitiesIterDuplicateHashesAcrossChunks(t *testing.T) {
 	}
 	if aliasCount != 3 {
 		t.Fatalf("duplicate vulnerability has %d aliases, want all 3 aliases from the repeated hashes", aliasCount)
+	}
+	var selfName string
+	if err := pool.QueryRow(ctx, `
+		SELECT a.name
+		FROM vulnerability_self vs
+		JOIN alias a ON vs.self = a.id
+		JOIN vuln v ON vs.vulnerability = v.id
+		WHERE v.updater = $1 AND v.name = $2`, t.Name(), base.Name).Scan(&selfName); err != nil {
+		t.Fatalf("reading duplicate vulnerability self alias: %v", err)
+	}
+	if selfName != conflictingSelf.Name {
+		t.Fatalf("duplicate vulnerability self alias = %q, want first valid value %q", selfName, conflictingSelf.Name)
+	}
+}
+
+func TestUpdateVulnerabilitiesIterEmptyAndAllSkipped(t *testing.T) {
+	integration.NeedDB(t)
+	for _, tc := range []struct {
+		name       string
+		allSkipped bool
+	}{
+		{name: "empty"},
+		{name: "all-skipped", allSkipped: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := test.Logging(t)
+			pool := pgtest.TestMatcherDB(ctx, t)
+			store := NewMatcherStore(pool)
+			var vulns []*claircore.Vulnerability
+			if tc.allSkipped {
+				vulns = []*claircore.Vulnerability{
+					{Updater: t.Name(), Name: "missing-package", Self: claircore.Alias{Space: unique.Make("CVE"), Name: "CVE-skipped-self"}},
+					{Updater: t.Name(), Name: "empty-package", Package: &claircore.Package{}, Aliases: []claircore.Alias{{Space: unique.Make("GHSA"), Name: "GHSA-skipped-alias"}}},
+				}
+			}
+			ref, err := store.UpdateVulnerabilitiesIter(ctx, t.Name(), driver.Fingerprint(uuid.New().String()), sliceVulnerabilityIter(vulns))
+			if err != nil {
+				t.Fatalf("UpdateVulnerabilitiesIter: %v", err)
+			}
+			if ref == uuid.Nil {
+				t.Fatal("UpdateVulnerabilitiesIter returned a nil reference")
+			}
+
+			var updateCount, latestCount, vulnCount, skippedAliasCount int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM update_operation WHERE updater = $1 AND ref = $2`, t.Name(), ref).Scan(&updateCount); err != nil {
+				t.Fatalf("counting update operation: %v", err)
+			}
+			if err := pool.QueryRow(ctx, `
+				SELECT count(*)
+				FROM latest_update_operations l
+				JOIN update_operation uo ON l.id = uo.id
+				WHERE uo.updater = $1 AND uo.ref = $2 AND l.kind = 'vulnerability'`, t.Name(), ref).Scan(&latestCount); err != nil {
+				t.Fatalf("counting published update operation: %v", err)
+			}
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM vuln WHERE updater = $1`, t.Name()).Scan(&vulnCount); err != nil {
+				t.Fatalf("counting skipped vulnerabilities: %v", err)
+			}
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM alias WHERE name IN ('CVE-skipped-self', 'GHSA-skipped-alias')`).Scan(&skippedAliasCount); err != nil {
+				t.Fatalf("counting skipped aliases: %v", err)
+			}
+			if updateCount != 1 || latestCount != 1 || vulnCount != 0 || skippedAliasCount != 0 {
+				t.Fatalf("empty update publication: updates=%d latest=%d vulns=%d skipped aliases=%d, want 1, 1, 0, 0", updateCount, latestCount, vulnCount, skippedAliasCount)
+			}
+		})
+	}
+}
+
+func TestUpdateVulnerabilitiesIterReversedOverlappingAliasOrder(t *testing.T) {
+	integration.NeedDB(t)
+	ctx := test.Logging(t)
+	pool := pgtest.TestMatcherDB(ctx, t)
+	store := NewMatcherStore(pool)
+
+	shared := claircore.Alias{Space: unique.Make("GHSA"), Name: "GHSA-overlap-shared"}
+	firstOnly := claircore.Alias{Space: unique.Make("GHSA"), Name: "GHSA-overlap-first"}
+	secondOnly := claircore.Alias{Space: unique.Make("GHSA"), Name: "GHSA-overlap-second"}
+	first := &claircore.Vulnerability{
+		Updater: t.Name(), Name: "CVE-2026-overlap-first", Package: &claircore.Package{Name: "overlap-first"},
+		Aliases: []claircore.Alias{shared, firstOnly},
+	}
+	second := &claircore.Vulnerability{
+		Updater: t.Name(), Name: "CVE-2026-overlap-second", Package: &claircore.Package{Name: "overlap-second"},
+		Aliases: []claircore.Alias{shared, secondOnly},
+	}
+	if _, err := store.UpdateVulnerabilitiesIter(ctx, t.Name(), driver.Fingerprint(uuid.New().String()), sliceVulnerabilityIter([]*claircore.Vulnerability{first, second})); err != nil {
+		t.Fatalf("forward UpdateVulnerabilitiesIter: %v", err)
+	}
+
+	reversedFirst := *first
+	reversedFirst.Aliases = []claircore.Alias{firstOnly, shared}
+	reversedSecond := *second
+	reversedSecond.Aliases = []claircore.Alias{secondOnly, shared}
+	if _, err := store.UpdateVulnerabilitiesIter(ctx, t.Name(), driver.Fingerprint(uuid.New().String()), sliceVulnerabilityIter([]*claircore.Vulnerability{&reversedSecond, &reversedFirst})); err != nil {
+		t.Fatalf("reversed UpdateVulnerabilitiesIter: %v", err)
+	}
+
+	rows, err := pool.Query(ctx, `
+		SELECT v.name, a.name
+		FROM vulnerability_alias va
+		JOIN vuln v ON va.vulnerability = v.id
+		JOIN alias a ON va.alias = a.id
+		WHERE v.updater = $1
+		ORDER BY v.name, a.name`, t.Name())
+	if err != nil {
+		t.Fatalf("querying overlapping aliases: %v", err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var vulnName, aliasName string
+		if err := rows.Scan(&vulnName, &aliasName); err != nil {
+			t.Fatalf("scanning overlapping alias: %v", err)
+		}
+		got = append(got, vulnName+":"+aliasName)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("reading overlapping aliases: %v", err)
+	}
+	want := []string{
+		first.Name + ":" + firstOnly.Name,
+		first.Name + ":" + shared.Name,
+		second.Name + ":" + secondOnly.Name,
+		second.Name + ":" + shared.Name,
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("overlapping alias links = %v, want %v", got, want)
 	}
 }
 
