@@ -46,6 +46,8 @@ const installedFile = "lib/apk/db/installed"
 //
 // A return of (nil, nil) is expected if there's no apk database.
 func (*Scanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircore.Package, error) {
+	ctx, span := tracer.Start(ctx, "Scanner.Scan")
+	defer span.End()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -53,7 +55,8 @@ func (*Scanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircore.
 	trace.Log(ctx, "layer", layer.Hash.String())
 	log := slog.With(
 		"version", version,
-		"layer", layer.Hash.String())
+		"layer", layer.Hash.String(),
+	)
 
 	log.DebugContext(ctx, "start")
 	defer log.DebugContext(ctx, "done")
