@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,8 +101,6 @@ func (s *MatcherStore) DeltaUpdateVulnerabilities(ctx context.Context, updater s
 var (
 	//go:embed query/updatevulnerabilities_associate_update_operation_vuln.sql
 	updateVulnerabilitiesAssociateUpdateOperationVuln string
-	//go:embed query/updatevulnerabilities_select_vuln_by_hash.sql
-	updateVulnerabilitiesSelectVulnByHash string
 	//go:embed query/updatevulnerabilities_insert_alias_namespace.sql
 	updateVulnerabilitiesInsertAliasNamespace string
 	//go:embed query/updatevulnerabilities_insert_alias.sql
@@ -112,10 +111,6 @@ var (
 	updateVulnerabilitiesInsertVulnerabilityAlias string
 	//go:embed query/updatevulnerabilities_insert_vulnerability_self.sql
 	updateVulnerabilitiesInsertVulnerabilitySelf string
-	// Insert attempts to create a new vulnerability. It fails silently.
-	//
-	//go:embed query/updatevulnerabilities_insert_vuln.sql
-	updateVulnerabilitiesInsertVuln string
 )
 
 func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string, fingerprint driver.Fingerprint, vulnIter datastore.VulnerabilityIter, delIter datastore.Iter[string]) (uuid.UUID, error) {
@@ -144,6 +139,32 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		// assocExisting associates existing vulnerabilities with new update operations
 		assocExisting = `INSERT INTO uo_vuln (uo, vuln) VALUES ($1, $2) ON CONFLICT DO NOTHING;`
 		refreshView   = `REFRESH MATERIALIZED VIEW CONCURRENTLY latest_update_operations;`
+		createStage   = `CREATE TEMP TABLE _claircore_vuln_stage ON COMMIT DROP AS
+			SELECT 0::bigint AS ordinal, vuln.* FROM vuln WITH NO DATA;`
+		mergeStage = `INSERT INTO vuln (
+			hash_kind, hash, name, updater, description, issued, links, severity, normalized_severity,
+			package_name, package_version, package_module, package_arch, package_kind,
+			dist_id, dist_name, dist_version, dist_version_code_name, dist_version_id, dist_arch,
+			dist_cpe, dist_pretty_name, repo_name, repo_key, repo_uri, fixed_in_version,
+			arch_operation, version_kind, vulnerable_range, not_vulnerable
+		)
+		SELECT
+			hash_kind, hash, name, updater, description, issued, links, severity, normalized_severity,
+			package_name, package_version, package_module, package_arch, package_kind,
+			dist_id, dist_name, dist_version, dist_version_code_name, dist_version_id, dist_arch,
+			dist_cpe, dist_pretty_name, repo_name, repo_key, repo_uri, fixed_in_version,
+			arch_operation, version_kind,
+			COALESCE(vulnerable_range, VersionRange ('{}', '{}', '()')),
+			not_vulnerable
+		FROM _claircore_vuln_stage
+		ORDER BY ordinal
+		ON CONFLICT (hash_kind, hash) DO NOTHING;`
+		selectStageIDs = `WITH stage AS (
+			DELETE FROM _claircore_vuln_stage RETURNING ordinal, hash_kind, hash
+		) SELECT stage.ordinal, vuln.id
+			FROM stage
+			JOIN vuln USING (hash_kind, hash)
+			ORDER BY stage.ordinal;`
 	)
 
 	var uoID uint64
@@ -234,103 +255,122 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		updateVulnerabilitiesDuration.WithLabelValues("assocExisting", strconv.FormatBool(delta)).Observe(time.Since(start).Seconds())
 	}
 
-	// batch insert vulnerabilities
-	const batchLim = 1000
+	// COPY vulnerabilities in bounded chunks, then use the stored hashes to
+	// recover IDs for the existing alias and update-operation association flow.
+	const batchLim = 500
 	skipCt := 0
 	vulnCt := 0
 	start = time.Now()
-	// This is an annoying way to go about this, but c'est la vie.
-	//
-	// These batches are chains of statements smeared across two database
-	// connections that are all connected via callbacks.
+	if _, err := tx.Exec(ctx, createStage); err != nil {
+		return uuid.Nil, fmt.Errorf("failed to create vulnerability staging table: %w", err)
+	}
+	// Alias rows must be inserted on a separate connection so their committed
+	// values remain visible to the read-committed transaction.
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("unable to acquire alias connection: %w", err)
 	}
 	defer conn.Release()
-	// These are the batches used in the callback chain. The results of one are
-	// used to enqueue queries into the next batch.
-	//
-	// They MUST be sent in this order, and [aliasBatch] MUST be sent outside
-	// the transaction.
-	var insertBatch, aliasBatch, assocBatch pgx.Batch
-	// Some guesses at initial sizing. These should always level off, but
-	// avoiding allocations and copies is always welcome.
-	insertBatch.QueuedQueries = make([]*pgx.QueuedQuery, 0, batchLim+1)
+	var aliasBatch, assocBatch pgx.Batch
 	aliasBatch.QueuedQueries = make([]*pgx.QueuedQuery, 0, batchLim*4)
 	assocBatch.QueuedQueries = make([]*pgx.QueuedQuery, 0, batchLim*5)
-	// Flush sends the batches in the correct order, then resets the batches'
-	// query slices.
-	flush := func() (err error) {
-		err = errors.Join(
-			tx.SendBatch(ctx, &insertBatch).Close(),
-			conn.SendBatch(ctx, &aliasBatch).Close(),
-			tx.SendBatch(ctx, &assocBatch).Close(),
-		)
-		for _, b := range []*pgx.Batch{&insertBatch, &aliasBatch, &assocBatch} {
-			clear(b.QueuedQueries)
-			b.QueuedQueries = b.QueuedQueries[:0]
-		}
-		return err
-	}
-
-	// SeenSpace tracks alias namespaces, to avoid sending a lot of redundant
-	// namespace creation statements.
 	seenSpace := make(map[unique.Handle[string]]struct{})
-	// This whole function is a giant callback hell. Don't do this. I was backed
-	// into a corner. This function makes my son cry and actively saps joy from
-	// the world.
-	vulnIDCallback := func(vuln *claircore.Vulnerability) func(pgx.Row) error {
-		// VulnID is where the id for the passed-in vulnerability will be
-		// stored.
-		var vulnID uint64
-		// DoAlias is a closure that enqueues the Alias insertion statements.
-		doAlias := func(a claircore.Alias, assoc string) {
-			if !a.Valid() {
-				return
+	stageRows := make([][]any, 0, batchLim)
+	type rowAliases struct {
+		aliases []claircore.Alias
+		self    claircore.Alias
+	}
+	batchAliases := make([]rowAliases, 0, batchLim)
+	flush := func() error {
+		if len(stageRows) == 0 {
+			return nil
+		}
+		columns := []string{
+			"ordinal", "hash_kind", "hash", "name", "updater", "description", "issued", "links", "severity", "normalized_severity",
+			"package_name", "package_version", "package_module", "package_arch", "package_kind",
+			"dist_id", "dist_name", "dist_version", "dist_version_code_name", "dist_version_id", "dist_arch", "dist_cpe", "dist_pretty_name",
+			"repo_name", "repo_key", "repo_uri", "fixed_in_version", "arch_operation", "version_kind", "vulnerable_range", "not_vulnerable",
+		}
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"_claircore_vuln_stage"}, columns, pgx.CopyFromRows(stageRows)); err != nil {
+			return fmt.Errorf("failed to COPY vulnerabilities: %w", err)
+		}
+		if _, err := tx.Exec(ctx, mergeStage); err != nil {
+			return fmt.Errorf("failed to merge staged vulnerabilities: %w", err)
+		}
+
+		rows, err := tx.Query(ctx, selectStageIDs)
+		if err != nil {
+			return fmt.Errorf("failed to select merged vulnerability IDs: %w", err)
+		}
+		for i := range batchAliases {
+			if !rows.Next() {
+				err = rows.Err()
+				if err == nil {
+					err = fmt.Errorf("missing vulnerability ID for staged row %d", i+1)
+				}
+				break
 			}
-			if _, ok := seenSpace[a.Space]; !ok {
-				seenSpace[a.Space] = struct{}{}
-				aliasBatch.Queue(updateVulnerabilitiesInsertAliasNamespace, a.Space)
+			var ordinal int64
+			var vulnID uint64
+			if err = rows.Scan(&ordinal, &vulnID); err != nil {
+				break
 			}
-			// It might be possible to collapse these two statements, at the
-			// cost of making it more complicated: INSERT ... RETURNING only
-			// works if an insertion happened.
-			aliasBatch.Queue(updateVulnerabilitiesInsertAlias, a.Space, a.Name)
-			aliasBatch.
-				Queue(updateVulnerabilitiesSelectAlias, a.Space, a.Name).
-				QueryRow(func(row pgx.Row) error {
-					// This closure enqueues the statement to associate the
-					// alias and the vulnerability via the correct pivot table.
+			if ordinal != int64(i+1) {
+				err = fmt.Errorf("unexpected staged vulnerability ordinal %d, want %d", ordinal, i+1)
+				break
+			}
+			aliases := batchAliases[i]
+			assocBatch.Queue(updateVulnerabilitiesAssociateUpdateOperationVuln, uoID, vulnID)
+			queueAlias := func(a claircore.Alias, assoc string) {
+				if !a.Valid() {
+					return
+				}
+				if _, ok := seenSpace[a.Space]; !ok {
+					seenSpace[a.Space] = struct{}{}
+					aliasBatch.Queue(updateVulnerabilitiesInsertAliasNamespace, a.Space)
+				}
+				aliasBatch.Queue(updateVulnerabilitiesInsertAlias, a.Space, a.Name)
+				aliasBatch.Queue(updateVulnerabilitiesSelectAlias, a.Space, a.Name).QueryRow(func(row pgx.Row) error {
 					var aliasID uint64
 					if err := row.Scan(&aliasID); err != nil {
 						return err
 					}
-					if vulnID != 0 {
-						assocBatch.Queue(assoc, vulnID, aliasID)
-					}
+					assocBatch.Queue(assoc, vulnID, aliasID)
 					return nil
 				})
-		}
-		for _, a := range vuln.Aliases {
-			doAlias(a, updateVulnerabilitiesInsertVulnerabilityAlias)
-		}
-		doAlias(vuln.Self, updateVulnerabilitiesInsertVulnerabilitySelf)
-		// All the above should make it so that the [*claircore.Vulnerability]
-		// isn't pinned in memory until the batch is processed. Only the string
-		// backing storage and the [unique.Handle] backing storage should be
-		// unreclaimable while this batch is in flight.
-
-		// As long as [insertBatch] is submitted first, [vulnID] is populated in
-		// this callback and the [aliasBatch] callbacks have the value to use to
-		// populate the [assocBatch].
-		return func(row pgx.Row) error {
-			if err := row.Scan(&vulnID); err != nil {
-				return err
 			}
-			assocBatch.Queue(updateVulnerabilitiesAssociateUpdateOperationVuln, uoID, vulnID)
-			return nil
+			for _, a := range aliases.aliases {
+				queueAlias(a, updateVulnerabilitiesInsertVulnerabilityAlias)
+			}
+			queueAlias(aliases.self, updateVulnerabilitiesInsertVulnerabilitySelf)
 		}
+		if err == nil {
+			if rows.Next() {
+				err = fmt.Errorf("received more vulnerability IDs than staged rows")
+			} else {
+				err = rows.Err()
+			}
+		}
+		rows.Close()
+		if err != nil {
+			return fmt.Errorf("failed to join staged vulnerabilities to IDs: %w", err)
+		}
+
+		if err := errors.Join(
+			conn.SendBatch(ctx, &aliasBatch).Close(),
+			tx.SendBatch(ctx, &assocBatch).Close(),
+		); err != nil {
+			return fmt.Errorf("failed to associate staged vulnerabilities: %w", err)
+		}
+		for _, b := range []*pgx.Batch{&aliasBatch, &assocBatch} {
+			clear(b.QueuedQueries)
+			b.QueuedQueries = b.QueuedQueries[:0]
+		}
+		clear(stageRows)
+		stageRows = stageRows[:0]
+		clear(batchAliases)
+		batchAliases = batchAliases[:0]
+		return nil
 	}
 
 	for vuln, iterErr := range vulnIter {
@@ -354,20 +394,17 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 			repo = &zeroRepo
 		}
 		hashKind, hash := md5Vuln(vuln)
-
-		insertBatch.Queue(
-			updateVulnerabilitiesInsertVuln,
-			hashKind, hash,
+		stageRows = append(stageRows, []any{
+			int64(len(stageRows) + 1), hashKind, hash,
 			vuln.Name, vuln.Updater, vuln.Description, vuln.Issued, vuln.Links, vuln.Severity, vuln.NormalizedSeverity,
 			pkg.Name, pkg.Version, pkg.Module, pkg.Arch, pkg.Kind,
 			dist.DID, dist.Name, dist.Version, dist.VersionCodeName, dist.VersionID, dist.Arch, dist.CPE, dist.PrettyName,
 			repo.Name, repo.Key, repo.URI,
 			vuln.FixedInVersion, vuln.ArchOperation, rangekind(vuln.Range), vuln.Range,
 			vuln.Invert,
-		)
-		insertBatch.Queue(updateVulnerabilitiesSelectVulnByHash, hashKind, hash).QueryRow(vulnIDCallback(vuln))
-
-		if ct := insertBatch.Len(); ct >= batchLim {
+		})
+		batchAliases = append(batchAliases, rowAliases{slices.Clone(vuln.Aliases), vuln.Self})
+		if len(stageRows) >= batchLim {
 			if err = flush(); err != nil {
 				err = fmt.Errorf("failed batching: %w", err)
 				break
@@ -378,7 +415,7 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		return uuid.Nil, fmt.Errorf("iterating on vulnerabilities: %w", err)
 	}
 	if err := flush(); err != nil {
-		return uuid.Nil, fmt.Errorf("failed to finish batch vulnerability insert: %w", err)
+		return uuid.Nil, fmt.Errorf("failed to finish staged vulnerability import: %w", err)
 	}
 
 	updateVulnerabilitiesCounter.WithLabelValues("insert_batch", strconv.FormatBool(delta)).Add(1)
