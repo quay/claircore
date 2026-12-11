@@ -2,11 +2,14 @@ package postgres
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"unique"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/quay/claircore"
 	"github.com/quay/claircore/datastore"
@@ -335,6 +338,91 @@ func TestGetLatestVulnerabilities(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeltaUpdateVulnerabilitiesSnapshot(t *testing.T) {
+	integration.NeedDB(t)
+	ctx := test.Logging(t)
+	pool := pgtest.TestMatcherDB(ctx, t)
+	store := NewMatcherStore(pool)
+
+	finding := func(updater, name, pkg string) *claircore.Vulnerability {
+		return &claircore.Vulnerability{
+			Updater: updater,
+			Name:    name,
+			Package: &claircore.Package{Name: pkg},
+		}
+	}
+	old := []*claircore.Vulnerability{
+		finding("primary", "changed", "old-a"),
+		finding("primary", "changed", "old-b"),
+		finding("primary", "retained", "keep"),
+	}
+	other := finding("secondary", "changed", "other")
+	if _, err := store.UpdateVulnerabilities(ctx, other.Updater, "seed", []*claircore.Vulnerability{other}); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := store.UpdateVulnerabilities(ctx, "primary", "seed", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each fixture finding has a distinct package name.
+	packages := func(vulns []claircore.Vulnerability) []string {
+		var names []string
+		for _, v := range vulns {
+			names = append(names, v.Package.Name)
+		}
+		slices.Sort(names)
+		return names
+	}
+
+	apply := func(name driver.Fingerprint, incoming []*claircore.Vulnerability, deleted, wantSnapshot, wantAdded, wantRemoved []string) {
+		t.Helper()
+		ref, err := store.DeltaUpdateVulnerabilities(ctx, "primary", name, incoming, deleted)
+		if err != nil {
+			t.Fatalf("%s delta: %v", name, err)
+		}
+		rows, err := pool.Query(ctx, `
+			SELECT v.package_name
+			FROM latest_update_operations AS latest
+			JOIN uo_vuln AS uv ON uv.uo = latest.id
+			JOIN vuln AS v ON v.id = uv.vuln
+			WHERE latest.kind = 'vulnerability'
+			ORDER BY v.package_name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(wantSnapshot, snapshot); diff != "" {
+			t.Errorf("%s latest snapshot (-want +got):\n%s", name, diff)
+		}
+
+		updateDiff, err := store.GetUpdateDiff(ctx, previous, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(wantAdded, packages(updateDiff.Added)); diff != "" {
+			t.Errorf("%s added findings (-want +got):\n%s", name, diff)
+		}
+		if diff := cmp.Diff(wantRemoved, packages(updateDiff.Removed)); diff != "" {
+			t.Errorf("%s removed findings (-want +got):\n%s", name, diff)
+		}
+		previous = ref
+	}
+
+	replacements := []*claircore.Vulnerability{
+		finding("primary", "changed", "new-a"),
+		finding("primary", "changed", "new-b"),
+	}
+	apply("replace", replacements, nil,
+		[]string{"keep", "new-a", "new-b", "other"}, []string{"new-a", "new-b"}, []string{"old-a", "old-b"})
+	apply("delete", nil, []string{"changed"},
+		[]string{"keep", "other"}, nil, []string{"new-a", "new-b"})
+	apply("empty", nil, nil, []string{"keep", "other"}, nil, nil)
 }
 
 func TestUpdateVulnerabilitiesIterSinglePass(t *testing.T) {
