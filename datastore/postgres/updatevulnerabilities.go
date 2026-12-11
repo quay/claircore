@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"iter"
 	"log/slog"
@@ -95,6 +96,25 @@ func (s *MatcherStore) DeltaUpdateVulnerabilities(ctx context.Context, updater s
 	return s.updateVulnerabilities(ctx, updater, fingerprint, iterVulns, delVulns)
 }
 
+var (
+	//go:embed query/updatevulnerabilities_create_stage.sql
+	updateVulnerabilitiesCreateStage string
+	//go:embed query/updatevulnerabilities_insert_vuln.sql
+	updateVulnerabilitiesMergeStage string
+	//go:embed query/updatevulnerabilities_insert_alias_namespace.sql
+	updateVulnerabilitiesInsertAliasNamespaces string
+	//go:embed query/updatevulnerabilities_insert_alias.sql
+	updateVulnerabilitiesInsertAliases string
+	//go:embed query/updatevulnerabilities_associate_update_operation_vuln.sql
+	updateVulnerabilitiesAssociateUpdateOperation string
+	//go:embed query/updatevulnerabilities_insert_vulnerability_alias.sql
+	updateVulnerabilitiesAssociateAliases string
+	//go:embed query/updatevulnerabilities_insert_vulnerability_self.sql
+	updateVulnerabilitiesAssociateSelf string
+	//go:embed query/updatevulnerabilities_analyze_stage.sql
+	updateVulnerabilitiesAnalyzeStage string
+)
+
 func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string, fingerprint driver.Fingerprint, vulnIter datastore.VulnerabilityIter, delIter datastore.Iter[string]) (uuid.UUID, error) {
 	const (
 		// Create makes a new update operation and returns the reference and ID.
@@ -121,88 +141,6 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		// assocExisting associates existing vulnerabilities with new update operations
 		assocExisting = `INSERT INTO uo_vuln (uo, vuln) VALUES ($1, $2) ON CONFLICT DO NOTHING;`
 		refreshView   = `REFRESH MATERIALIZED VIEW CONCURRENTLY latest_update_operations;`
-		createStage   = `CREATE TEMP TABLE _claircore_vuln_stage ON COMMIT DROP AS
-			SELECT 0::bigint AS ordinal, vuln.*,
-				ARRAY[]::text[] AS alias_spaces,
-				ARRAY[]::text[] AS alias_names,
-				NULL::text AS self_space,
-				NULL::text AS self_name
-			FROM vuln WITH NO DATA;`
-		mergeStage = `INSERT INTO vuln (
-			hash_kind, hash, name, updater, description, issued, links, severity, normalized_severity,
-			package_name, package_version, package_module, package_arch, package_kind,
-			dist_id, dist_name, dist_version, dist_version_code_name, dist_version_id, dist_arch,
-			dist_cpe, dist_pretty_name, repo_name, repo_key, repo_uri, fixed_in_version,
-			arch_operation, version_kind, vulnerable_range, not_vulnerable
-		)
-		SELECT
-			hash_kind, hash, name, updater, description, issued, links, severity, normalized_severity,
-			package_name, package_version, package_module, package_arch, package_kind,
-			dist_id, dist_name, dist_version, dist_version_code_name, dist_version_id, dist_arch,
-			dist_cpe, dist_pretty_name, repo_name, repo_key, repo_uri, fixed_in_version,
-			arch_operation, version_kind,
-			COALESCE(vulnerable_range, VersionRange ('{}', '{}', '()')),
-			not_vulnerable
-		FROM _claircore_vuln_stage
-		ORDER BY ordinal
-		ON CONFLICT (hash_kind, hash) DO NOTHING;`
-		insertAliasNamespaces = `INSERT INTO alias_namespace (namespace)
-		SELECT namespace
-		FROM (
-			SELECT a.namespace
-			FROM _claircore_vuln_stage AS stage
-			CROSS JOIN LATERAL unnest(stage.alias_spaces) AS a(namespace)
-			UNION
-			SELECT self_space AS namespace
-			FROM _claircore_vuln_stage
-			WHERE self_space IS NOT NULL
-		) AS namespaces
-		ORDER BY namespace
-		ON CONFLICT (namespace) DO NOTHING;`
-		insertAliases = `WITH aliases AS (
-			SELECT a.namespace, a.name
-			FROM _claircore_vuln_stage AS stage
-			CROSS JOIN LATERAL unnest(stage.alias_spaces, stage.alias_names) AS a(namespace, name)
-			UNION
-			SELECT self_space AS namespace, self_name AS name
-			FROM _claircore_vuln_stage
-			WHERE self_space IS NOT NULL
-		)
-		INSERT INTO alias (namespace, name)
-		SELECT alias_namespace.id, aliases.name
-		FROM aliases
-		JOIN alias_namespace ON alias_namespace.namespace = aliases.namespace
-		ORDER BY aliases.namespace, aliases.name
-		ON CONFLICT (namespace, name) DO NOTHING;`
-		associateUpdateOperation = `INSERT INTO uo_vuln (uo, vuln)
-		SELECT DISTINCT $1::bigint, vuln.id
-		FROM _claircore_vuln_stage AS stage
-		JOIN vuln USING (hash_kind, hash)
-		ORDER BY vuln.id
-		ON CONFLICT DO NOTHING;`
-		associateAliases = `INSERT INTO vulnerability_alias (vulnerability, alias)
-		SELECT DISTINCT vuln.id, alias.id
-		FROM _claircore_vuln_stage AS stage
-		JOIN vuln USING (hash_kind, hash)
-		CROSS JOIN LATERAL unnest(stage.alias_spaces, stage.alias_names) AS input_alias(namespace, name)
-		JOIN alias_namespace ON alias_namespace.namespace = input_alias.namespace
-		JOIN alias ON alias.namespace = alias_namespace.id AND alias.name = input_alias.name
-		ORDER BY vuln.id, alias.id
-		ON CONFLICT (vulnerability, alias) DO NOTHING;`
-		associateSelf = `WITH first_self AS (
-			SELECT DISTINCT ON (vuln.id) vuln.id AS vulnerability, alias.id AS self
-			FROM _claircore_vuln_stage AS stage
-			JOIN vuln USING (hash_kind, hash)
-			JOIN alias_namespace ON alias_namespace.namespace = stage.self_space
-			JOIN alias ON alias.namespace = alias_namespace.id AND alias.name = stage.self_name
-			WHERE stage.self_space IS NOT NULL
-			ORDER BY vuln.id, stage.ordinal
-		)
-		INSERT INTO vulnerability_self (vulnerability, self)
-		SELECT vulnerability, self
-		FROM first_self
-		ORDER BY vulnerability
-		ON CONFLICT (vulnerability) DO NOTHING;`
 	)
 
 	var uoID uint64
@@ -298,7 +236,7 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 	skipCt := 0
 	vulnCt := 0
 	start = time.Now()
-	if _, err := tx.Exec(ctx, createStage); err != nil {
+	if _, err := tx.Exec(ctx, updateVulnerabilitiesCreateStage); err != nil {
 		return uuid.Nil, fmt.Errorf("failed to create vulnerability staging table: %w", err)
 	}
 	columns := []string{
@@ -335,7 +273,7 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		return uuid.Nil, fmt.Errorf("copying vulnerabilities: %w", copyErr)
 	}
 	if copied > 1000 {
-		if _, err := tx.Exec(ctx, `ANALYZE _claircore_vuln_stage`); err != nil {
+		if _, err := tx.Exec(ctx, updateVulnerabilitiesAnalyzeStage); err != nil {
 			return uuid.Nil, fmt.Errorf("failed to analyze staged vulnerabilities: %w", err)
 		}
 	}
@@ -344,12 +282,12 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		sql  string
 		args []any
 	}{
-		{name: "vulnerabilities", sql: mergeStage},
-		{name: "alias namespaces", sql: insertAliasNamespaces},
-		{name: "aliases", sql: insertAliases},
-		{name: "update operation links", sql: associateUpdateOperation, args: []any{uoID}},
-		{name: "vulnerability alias links", sql: associateAliases},
-		{name: "vulnerability self links", sql: associateSelf},
+		{name: "vulnerabilities", sql: updateVulnerabilitiesMergeStage},
+		{name: "alias namespaces", sql: updateVulnerabilitiesInsertAliasNamespaces},
+		{name: "aliases", sql: updateVulnerabilitiesInsertAliases},
+		{name: "update operation links", sql: updateVulnerabilitiesAssociateUpdateOperation, args: []any{uoID}},
+		{name: "vulnerability alias links", sql: updateVulnerabilitiesAssociateAliases},
+		{name: "vulnerability self links", sql: updateVulnerabilitiesAssociateSelf},
 	} {
 		if _, err := tx.Exec(ctx, query.sql, query.args...); err != nil {
 			return uuid.Nil, fmt.Errorf("failed to insert staged %s: %w", query.name, err)
