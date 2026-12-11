@@ -75,6 +75,8 @@ func NewFactory() driver.UpdaterSetFactory {
 }
 
 func (e *Enricher) Configure(ctx context.Context, f driver.ConfigUnmarshaler, c *http.Client) error {
+	ctx, span := tracer.Start(ctx, "Enricher.Configure")
+	defer span.End()
 	var cfg Config
 	e.c = c
 	e.feedPath = currentFeedURL()
@@ -104,6 +106,8 @@ func (e *Enricher) Configure(ctx context.Context, f driver.ConfigUnmarshaler, c 
 
 // FetchEnrichment implements driver.EnrichmentUpdater.
 func (e *Enricher) FetchEnrichment(ctx context.Context, prevFingerprint driver.Fingerprint) (io.ReadCloser, driver.Fingerprint, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.FetchEnrichment")
+	defer span.End()
 	out, err := tmp.NewFile("", "epss.")
 	if err != nil {
 		return nil, "", err
@@ -224,6 +228,8 @@ func (e *Enricher) FetchEnrichment(ctx context.Context, prevFingerprint driver.F
 
 // ParseEnrichment implements driver.EnrichmentUpdater.
 func (e *Enricher) ParseEnrichment(ctx context.Context, rc io.ReadCloser) ([]driver.EnrichmentRecord, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.ParseEnrichment")
+	defer span.End()
 	defer rc.Close()
 
 	dec := json.NewDecoder(rc)
@@ -266,6 +272,8 @@ func currentFeedURL() string {
 }
 
 func (e *Enricher) Enrich(ctx context.Context, g driver.EnrichmentGetter, r *claircore.VulnerabilityReport) (string, []json.RawMessage, error) {
+	ctx, span := tracer.Start(ctx, "Enricher.Enrich")
+	defer span.End()
 	m := make(map[string][]json.RawMessage)
 	erCache := make(map[string][]driver.EnrichmentRecord)
 
