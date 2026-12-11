@@ -162,7 +162,7 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		ON CONFLICT (hash_kind, hash) DO NOTHING;`
 		selectStageIDs = `WITH stage AS (
 			DELETE FROM _claircore_vuln_stage RETURNING ordinal, hash_kind, hash
-		) SELECT stage.ordinal, vuln.id
+		) SELECT vuln.id
 			FROM stage
 			JOIN vuln USING (hash_kind, hash)
 			ORDER BY stage.ordinal;`
@@ -300,107 +300,11 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 				skipCt++
 				continue
 			}
-			pkg := vuln.Package
-			dist := vuln.Dist
-			repo := vuln.Repo
-			if dist == nil {
-				dist = &zeroDist
-			}
-			if repo == nil {
-				repo = &zeroRepo
-			}
-			hashKind, hash := md5Vuln(vuln)
 			batchAliases = append(batchAliases, rowAliases{slices.Clone(vuln.Aliases), vuln.Self})
-			return []any{
-				int64(len(batchAliases)), hashKind, hash,
-				vuln.Name, vuln.Updater, vuln.Description, vuln.Issued, vuln.Links, vuln.Severity, vuln.NormalizedSeverity,
-				pkg.Name, pkg.Version, pkg.Module, pkg.Arch, pkg.Kind,
-				dist.DID, dist.Name, dist.Version, dist.VersionCodeName, dist.VersionID, dist.Arch, dist.CPE, dist.PrettyName,
-				repo.Name, repo.Key, repo.URI,
-				vuln.FixedInVersion, vuln.ArchOperation, rangekind(vuln.Range), vuln.Range,
-				vuln.Invert,
-			}, nil
+			return vulnerabilityCopyRow(vuln, len(batchAliases)), nil
 		}
 		return nil, nil
 	}
-	flush := func() error {
-		if _, err := tx.Exec(ctx, mergeStage); err != nil {
-			return fmt.Errorf("failed to merge staged vulnerabilities: %w", err)
-		}
-
-		rows, err := tx.Query(ctx, selectStageIDs)
-		if err != nil {
-			return fmt.Errorf("failed to select merged vulnerability IDs: %w", err)
-		}
-		for i := range batchAliases {
-			if !rows.Next() {
-				err = rows.Err()
-				if err == nil {
-					err = fmt.Errorf("missing vulnerability ID for staged row %d", i+1)
-				}
-				break
-			}
-			var ordinal int64
-			var vulnID uint64
-			if err = rows.Scan(&ordinal, &vulnID); err != nil {
-				break
-			}
-			if ordinal != int64(i+1) {
-				err = fmt.Errorf("unexpected staged vulnerability ordinal %d, want %d", ordinal, i+1)
-				break
-			}
-			aliases := batchAliases[i]
-			assocBatch.Queue(updateVulnerabilitiesAssociateUpdateOperationVuln, uoID, vulnID)
-			queueAlias := func(a claircore.Alias, assoc string) {
-				if !a.Valid() {
-					return
-				}
-				if _, ok := seenSpace[a.Space]; !ok {
-					seenSpace[a.Space] = struct{}{}
-					aliasBatch.Queue(updateVulnerabilitiesInsertAliasNamespace, a.Space)
-				}
-				aliasBatch.Queue(updateVulnerabilitiesInsertAlias, a.Space, a.Name)
-				aliasBatch.Queue(updateVulnerabilitiesSelectAlias, a.Space, a.Name).QueryRow(func(row pgx.Row) error {
-					var aliasID uint64
-					if err := row.Scan(&aliasID); err != nil {
-						return err
-					}
-					assocBatch.Queue(assoc, vulnID, aliasID)
-					return nil
-				})
-			}
-			for _, a := range aliases.aliases {
-				queueAlias(a, updateVulnerabilitiesInsertVulnerabilityAlias)
-			}
-			queueAlias(aliases.self, updateVulnerabilitiesInsertVulnerabilitySelf)
-		}
-		if err == nil {
-			if rows.Next() {
-				err = fmt.Errorf("received more vulnerability IDs than staged rows")
-			} else {
-				err = rows.Err()
-			}
-		}
-		rows.Close()
-		if err != nil {
-			return fmt.Errorf("failed to join staged vulnerabilities to IDs: %w", err)
-		}
-
-		if err := errors.Join(
-			conn.SendBatch(ctx, &aliasBatch).Close(),
-			tx.SendBatch(ctx, &assocBatch).Close(),
-		); err != nil {
-			return fmt.Errorf("failed to associate staged vulnerabilities: %w", err)
-		}
-		for _, b := range []*pgx.Batch{&aliasBatch, &assocBatch} {
-			clear(b.QueuedQueries)
-			b.QueuedQueries = b.QueuedQueries[:0]
-		}
-		clear(batchAliases)
-		batchAliases = batchAliases[:0]
-		return nil
-	}
-
 	for {
 		source := pgx.CopyFromFunc(nextRow)
 		n, err := tx.CopyFrom(ctx, pgx.Identifier{"_claircore_vuln_stage"}, columns, source)
@@ -410,11 +314,44 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		if err != nil {
 			return uuid.Nil, fmt.Errorf("copying vulnerabilities: %w", err)
 		}
-		if n > 0 {
-			if err := flush(); err != nil {
-				return uuid.Nil, fmt.Errorf("associating staged vulnerabilities: %w", err)
-			}
+		if n == 0 {
+			break
 		}
+		if _, err := tx.Exec(ctx, mergeStage); err != nil {
+			return uuid.Nil, fmt.Errorf("failed to merge staged vulnerabilities: %w", err)
+		}
+
+		rows, err := tx.Query(ctx, selectStageIDs)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("failed to select merged vulnerability IDs: %w", err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("reading staged vulnerability IDs: %w", err)
+		}
+		if len(ids) != len(batchAliases) {
+			return uuid.Nil, fmt.Errorf("resolved %d vulnerability IDs for %d staged rows", len(ids), len(batchAliases))
+		}
+		for i, id := range ids {
+			assocBatch.Queue(updateVulnerabilitiesAssociateUpdateOperationVuln, uoID, id)
+			for _, alias := range batchAliases[i].aliases {
+				queueVulnerabilityAlias(&aliasBatch, &assocBatch, seenSpace, id, alias, updateVulnerabilitiesInsertVulnerabilityAlias)
+			}
+			queueVulnerabilityAlias(&aliasBatch, &assocBatch, seenSpace, id, batchAliases[i].self, updateVulnerabilitiesInsertVulnerabilitySelf)
+		}
+
+		if err := errors.Join(
+			conn.SendBatch(ctx, &aliasBatch).Close(),
+			tx.SendBatch(ctx, &assocBatch).Close(),
+		); err != nil {
+			return uuid.Nil, fmt.Errorf("failed to associate staged vulnerabilities: %w", err)
+		}
+		for _, b := range []*pgx.Batch{&aliasBatch, &assocBatch} {
+			clear(b.QueuedQueries)
+			b.QueuedQueries = b.QueuedQueries[:0]
+		}
+		clear(batchAliases)
+		batchAliases = batchAliases[:0]
 		if n < batchLim {
 			break
 		}
@@ -482,4 +419,46 @@ func rangefmt(r *claircore.Range) (kind *string, lower, upper string) {
 	upper = buf.String()
 
 	return kind, lower, upper
+}
+
+func vulnerabilityCopyRow(vuln *claircore.Vulnerability, ordinal int) []any {
+	pkg := vuln.Package
+	dist := vuln.Dist
+	repo := vuln.Repo
+	if dist == nil {
+		dist = &zeroDist
+	}
+	if repo == nil {
+		repo = &zeroRepo
+	}
+	hashKind, hash := md5Vuln(vuln)
+
+	return []any{
+		int64(ordinal), hashKind, hash,
+		vuln.Name, vuln.Updater, vuln.Description, vuln.Issued, vuln.Links, vuln.Severity, vuln.NormalizedSeverity,
+		pkg.Name, pkg.Version, pkg.Module, pkg.Arch, pkg.Kind,
+		dist.DID, dist.Name, dist.Version, dist.VersionCodeName, dist.VersionID, dist.Arch, dist.CPE, dist.PrettyName,
+		repo.Name, repo.Key, repo.URI,
+		vuln.FixedInVersion, vuln.ArchOperation, rangekind(vuln.Range), vuln.Range,
+		vuln.Invert,
+	}
+}
+
+func queueVulnerabilityAlias(aliasBatch, assocBatch *pgx.Batch, seenSpace map[unique.Handle[string]]struct{}, vulnID int64, a claircore.Alias, assoc string) {
+	if !a.Valid() {
+		return
+	}
+	if _, ok := seenSpace[a.Space]; !ok {
+		seenSpace[a.Space] = struct{}{}
+		aliasBatch.Queue(updateVulnerabilitiesInsertAliasNamespace, a.Space)
+	}
+	aliasBatch.Queue(updateVulnerabilitiesInsertAlias, a.Space, a.Name)
+	aliasBatch.Queue(updateVulnerabilitiesSelectAlias, a.Space, a.Name).QueryRow(func(row pgx.Row) error {
+		var aliasID uint64
+		if err := row.Scan(&aliasID); err != nil {
+			return err
+		}
+		assocBatch.Queue(assoc, vulnID, aliasID)
+		return nil
+	})
 }
