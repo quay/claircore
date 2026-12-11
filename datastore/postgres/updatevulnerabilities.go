@@ -5,6 +5,7 @@ import (
 	_ "embed" // for queries
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -275,25 +276,54 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 	aliasBatch.QueuedQueries = make([]*pgx.QueuedQuery, 0, batchLim*4)
 	assocBatch.QueuedQueries = make([]*pgx.QueuedQuery, 0, batchLim*5)
 	seenSpace := make(map[unique.Handle[string]]struct{})
-	stageRows := make([][]any, 0, batchLim)
 	type rowAliases struct {
 		aliases []claircore.Alias
 		self    claircore.Alias
 	}
 	batchAliases := make([]rowAliases, 0, batchLim)
+	columns := []string{
+		"ordinal", "hash_kind", "hash", "name", "updater", "description", "issued", "links", "severity", "normalized_severity",
+		"package_name", "package_version", "package_module", "package_arch", "package_kind",
+		"dist_id", "dist_name", "dist_version", "dist_version_code_name", "dist_version_id", "dist_arch", "dist_cpe", "dist_pretty_name",
+		"repo_name", "repo_key", "repo_uri", "fixed_in_version", "arch_operation", "version_kind", "vulnerable_range", "not_vulnerable",
+	}
+	next, stop := iter.Pull2(iter.Seq2[*claircore.Vulnerability, error](vulnIter))
+	defer stop()
+	nextRow := func() ([]any, error) {
+		for len(batchAliases) < batchLim {
+			vuln, err, ok := next()
+			if err != nil || !ok {
+				return nil, err
+			}
+			vulnCt++
+			if skipVulnerability(vuln) {
+				skipCt++
+				continue
+			}
+			pkg := vuln.Package
+			dist := vuln.Dist
+			repo := vuln.Repo
+			if dist == nil {
+				dist = &zeroDist
+			}
+			if repo == nil {
+				repo = &zeroRepo
+			}
+			hashKind, hash := md5Vuln(vuln)
+			batchAliases = append(batchAliases, rowAliases{slices.Clone(vuln.Aliases), vuln.Self})
+			return []any{
+				int64(len(batchAliases)), hashKind, hash,
+				vuln.Name, vuln.Updater, vuln.Description, vuln.Issued, vuln.Links, vuln.Severity, vuln.NormalizedSeverity,
+				pkg.Name, pkg.Version, pkg.Module, pkg.Arch, pkg.Kind,
+				dist.DID, dist.Name, dist.Version, dist.VersionCodeName, dist.VersionID, dist.Arch, dist.CPE, dist.PrettyName,
+				repo.Name, repo.Key, repo.URI,
+				vuln.FixedInVersion, vuln.ArchOperation, rangekind(vuln.Range), vuln.Range,
+				vuln.Invert,
+			}, nil
+		}
+		return nil, nil
+	}
 	flush := func() error {
-		if len(stageRows) == 0 {
-			return nil
-		}
-		columns := []string{
-			"ordinal", "hash_kind", "hash", "name", "updater", "description", "issued", "links", "severity", "normalized_severity",
-			"package_name", "package_version", "package_module", "package_arch", "package_kind",
-			"dist_id", "dist_name", "dist_version", "dist_version_code_name", "dist_version_id", "dist_arch", "dist_cpe", "dist_pretty_name",
-			"repo_name", "repo_key", "repo_uri", "fixed_in_version", "arch_operation", "version_kind", "vulnerable_range", "not_vulnerable",
-		}
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"_claircore_vuln_stage"}, columns, pgx.CopyFromRows(stageRows)); err != nil {
-			return fmt.Errorf("failed to COPY vulnerabilities: %w", err)
-		}
 		if _, err := tx.Exec(ctx, mergeStage); err != nil {
 			return fmt.Errorf("failed to merge staged vulnerabilities: %w", err)
 		}
@@ -366,58 +396,29 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 			clear(b.QueuedQueries)
 			b.QueuedQueries = b.QueuedQueries[:0]
 		}
-		clear(stageRows)
-		stageRows = stageRows[:0]
 		clear(batchAliases)
 		batchAliases = batchAliases[:0]
 		return nil
 	}
 
-	for vuln, iterErr := range vulnIter {
-		if iterErr != nil {
-			err = iterErr
-			break
+	for {
+		source := pgx.CopyFromFunc(nextRow)
+		n, err := tx.CopyFrom(ctx, pgx.Identifier{"_claircore_vuln_stage"}, columns, source)
+		if iterErr := source.Err(); iterErr != nil {
+			return uuid.Nil, fmt.Errorf("iterating on vulnerabilities: %w", iterErr)
 		}
-		vulnCt++
-		if skipVulnerability(vuln) {
-			skipCt++
-			continue
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("copying vulnerabilities: %w", err)
 		}
-
-		pkg := vuln.Package
-		dist := vuln.Dist
-		repo := vuln.Repo
-		if dist == nil {
-			dist = &zeroDist
-		}
-		if repo == nil {
-			repo = &zeroRepo
-		}
-		hashKind, hash := md5Vuln(vuln)
-		stageRows = append(stageRows, []any{
-			int64(len(stageRows) + 1), hashKind, hash,
-			vuln.Name, vuln.Updater, vuln.Description, vuln.Issued, vuln.Links, vuln.Severity, vuln.NormalizedSeverity,
-			pkg.Name, pkg.Version, pkg.Module, pkg.Arch, pkg.Kind,
-			dist.DID, dist.Name, dist.Version, dist.VersionCodeName, dist.VersionID, dist.Arch, dist.CPE, dist.PrettyName,
-			repo.Name, repo.Key, repo.URI,
-			vuln.FixedInVersion, vuln.ArchOperation, rangekind(vuln.Range), vuln.Range,
-			vuln.Invert,
-		})
-		batchAliases = append(batchAliases, rowAliases{slices.Clone(vuln.Aliases), vuln.Self})
-		if len(stageRows) >= batchLim {
-			if err = flush(); err != nil {
-				err = fmt.Errorf("failed batching: %w", err)
-				break
+		if n > 0 {
+			if err := flush(); err != nil {
+				return uuid.Nil, fmt.Errorf("associating staged vulnerabilities: %w", err)
 			}
 		}
+		if n < batchLim {
+			break
+		}
 	}
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("iterating on vulnerabilities: %w", err)
-	}
-	if err := flush(); err != nil {
-		return uuid.Nil, fmt.Errorf("failed to finish staged vulnerability import: %w", err)
-	}
-
 	updateVulnerabilitiesCounter.WithLabelValues("insert_batch", strconv.FormatBool(delta)).Add(1)
 	updateVulnerabilitiesDuration.WithLabelValues("insert_batch", strconv.FormatBool(delta)).Observe(time.Since(start).Seconds())
 	if err := tx.Commit(ctx); err != nil {
