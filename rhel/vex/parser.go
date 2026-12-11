@@ -834,7 +834,7 @@ func (c *creator) knownAffectedVulnerabilities(ctx context.Context, v *csaf.Vuln
 		}
 		vuln.Package = &claircore.Package{
 			Name:   pkgName,
-			Kind:   types.SourcePackage, // Always source?
+			Kind:   types.SourcePackage,
 			Module: modName,
 		}
 		vuln.Severity = sev
@@ -852,6 +852,11 @@ func (c *creator) knownAffectedVulnerabilities(ctx context.Context, v *csaf.Vuln
 				}).Version(true),
 			}
 		case packageurl.TypeRPM:
+			// An omitted arch identifies binary RPMs across architectures.
+			// Only src and nosrc identify source RPMs.
+			if !isSourceArch(st.PURL) {
+				vuln.Package.Kind = types.BinaryPackage
+			}
 			vuln.Repo = c.rc.Get(st.WFN, repoKey)
 		case packageurl.TypeMaven:
 			// The Java indexer records binary packages and does not set Source.
