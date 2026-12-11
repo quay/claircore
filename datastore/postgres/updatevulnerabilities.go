@@ -148,10 +148,8 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 
 	start := time.Now()
 
-	// The isolation level must be pinned to "read committed" (rather than
-	// inheriting default_transaction_isolation) because some INSERT ... SELECT
-	// statements need to see alias rows committed outside this transaction
-	// after it began.
+	// A concurrent importer can win an ON CONFLICT race. READ COMMITTED lets the
+	// subsequent association statement see the winner's ID in a fresh snapshot.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("unable to start transaction: %w", err)
@@ -231,8 +229,8 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		updateVulnerabilitiesDuration.WithLabelValues("assocExisting", strconv.FormatBool(delta)).Observe(time.Since(start).Seconds())
 	}
 
-	// COPY the full updater into one staging table, then resolve its relationships
-	// with ordered set-based inserts in this transaction.
+	// A bundle may supply a single-pass iterator. Stage each vulnerability and its
+	// aliases together so resolving their database IDs never requires a second pass.
 	skipCt := 0
 	vulnCt := 0
 	start = time.Now()
@@ -266,17 +264,23 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 	}
 	source := pgx.CopyFromFunc(nextRow)
 	copied, copyErr := tx.CopyFrom(ctx, pgx.Identifier{"_claircore_vuln_stage"}, columns, source)
+	// COPY can report a server cancellation for a reader failure. Preserve the
+	// original iterator error so callers can identify it with errors.Is.
 	if iterErr := source.Err(); iterErr != nil {
 		return uuid.Nil, fmt.Errorf("iterating on vulnerabilities: %w", iterErr)
 	}
 	if copyErr != nil {
 		return uuid.Nil, fmt.Errorf("copying vulnerabilities: %w", copyErr)
 	}
+	// Autovacuum cannot analyze this temporary table. Give the planner row and
+	// key estimates for the joins when the updater is large enough to warrant a scan.
 	if copied > 1000 {
 		if _, err := tx.Exec(ctx, updateVulnerabilitiesAnalyzeStage); err != nil {
 			return uuid.Nil, fmt.Errorf("failed to analyze staged vulnerabilities: %w", err)
 		}
 	}
+	// Insert vulnerabilities before aliases to match the write order of older
+	// importers during rolling upgrades. The final joins need IDs from both tables.
 	for _, query := range []struct {
 		name string
 		sql  string
@@ -362,6 +366,7 @@ func vulnerabilityCopyRow(vuln *claircore.Vulnerability, ordinal int) []any {
 	pkg := vuln.Package
 	dist := vuln.Dist
 	repo := vuln.Repo
+	// The SQL unnests these arrays in parallel. Each index must describe one alias.
 	aliasSpaces := make([]string, 0, len(vuln.Aliases))
 	aliasNames := make([]string, 0, len(vuln.Aliases))
 	for _, alias := range vuln.Aliases {

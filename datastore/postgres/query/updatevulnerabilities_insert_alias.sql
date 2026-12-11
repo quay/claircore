@@ -1,3 +1,5 @@
+-- Concurrent updaters can share new aliases. Insert shared keys in the same order
+-- even when the feeds list them in opposite orders.
 WITH aliases AS (
   SELECT a.namespace, a.name
   FROM _claircore_vuln_stage AS stage

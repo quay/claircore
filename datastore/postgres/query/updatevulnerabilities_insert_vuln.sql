@@ -1,3 +1,4 @@
+-- Preserve input order when assigning IDs: update-operation diffs expose that ordering.
 INSERT INTO vuln (
   hash_kind, hash, name, updater, description, issued, links, severity, normalized_severity,
   package_name, package_version, package_module, package_arch, package_kind,
