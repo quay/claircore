@@ -283,9 +283,10 @@ func TestDeltaUpdateVulnerabilitiesAssociatesUnchangedAndDeletesRequested(t *tes
 
 func TestUpdateVulnerabilitiesIterConcurrentSharedAliases(t *testing.T) {
 	integration.NeedDB(t)
-	ctx, cancel := context.WithTimeout(test.Logging(t), 30*time.Second)
+	testCtx := test.Logging(t)
+	pool := pgtest.TestMatcherDB(testCtx, t)
+	ctx, cancel := context.WithTimeout(testCtx, 30*time.Second)
 	defer cancel()
-	pool := pgtest.TestMatcherDB(ctx, t)
 	store := NewMatcherStore(pool)
 
 	const perUpdater = 12
