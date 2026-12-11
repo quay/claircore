@@ -1,13 +1,17 @@
 package java
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"testing/fstest"
+
+	"github.com/quay/claircore/test"
 )
 
 func TestWalkInterestingSBOMNames(t *testing.T) {
+	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	sys := fstest.MapFS{
 		"sbom.cdx.json":    {Data: []byte("x")},
 		"sbom.cdx.json.gz": {Data: []byte("x")},
@@ -15,7 +19,7 @@ func TestWalkInterestingSBOMNames(t *testing.T) {
 		"sbom.cdx.xml.gz":  {Data: []byte("x")},
 		"notes.txt":        {Data: []byte("x")},
 	}
-	seq, errf := walkInteresting(context.Background(), sys)
+	seq, errf := walkInteresting(ctx, sys)
 	var got []string
 	for k, p := range seq {
 		if k != fileSBoM {

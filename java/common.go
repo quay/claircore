@@ -24,6 +24,8 @@ const (
 //
 // Callers still need to perform validity checks in both cases.
 func walkInteresting(ctx context.Context, sys fs.FS) (iter.Seq2[fileKind, string], func() error) {
+	ctx, span := tracer.Start(ctx, "walkInteresting")
+	defer span.End()
 	var err error
 	seq := func(yield func(fileKind, string) bool) {
 		err = fs.WalkDir(sys, ".", func(p string, d fs.DirEntry, err error) error {
