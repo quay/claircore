@@ -42,6 +42,8 @@ func (u *Updater) Configure(ctx context.Context, _ driver.ConfigUnmarshaler, c *
 }
 
 func (u *Updater) Fetch(ctx context.Context, fingerprint driver.Fingerprint) (io.ReadCloser, driver.Fingerprint, error) {
+	ctx, span := tracer.Start(ctx, "Updater.Fetch")
+	defer span.End()
 	client, err := NewClient(ctx, u.c, u.release)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to create client: %v", err)
@@ -73,6 +75,8 @@ func (u *Updater) Fetch(ctx context.Context, fingerprint driver.Fingerprint) (io
 }
 
 func (u *Updater) Parse(ctx context.Context, contents io.ReadCloser) ([]*claircore.Vulnerability, error) {
+	ctx, span := tracer.Start(ctx, "Updater.Parse")
+	defer span.End()
 	var updates alas.Updates
 	dec := xml.NewDecoder(contents)
 	dec.CharsetReader = xmlutil.CharsetReader

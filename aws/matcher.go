@@ -43,5 +43,7 @@ func (*Matcher) Query() []driver.MatchConstraint {
 }
 
 func (*Matcher) Vulnerable(ctx context.Context, record *claircore.IndexRecord, vuln *claircore.Vulnerability) (bool, error) {
+	ctx, span := tracer.Start(ctx, "Matcher.Vulnerable")
+	defer span.End()
 	return rpm.MatchVulnerable(ctx, record, vuln)
 }

@@ -5,10 +5,15 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
 	"github.com/quay/claircore"
+	"github.com/quay/claircore/test"
 )
 
 func TestVulnerable(t *testing.T) {
+	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	m := &Matcher{}
 	type testcase struct {
 		name   string
@@ -16,9 +21,11 @@ func TestVulnerable(t *testing.T) {
 		vuln   *claircore.Vulnerability
 		want   bool
 	}
-	inner := func(testcase *testcase) func(*testing.T) {
+	inner := func(testcase *testcase, ctx context.Context) func(*testing.T) {
 		return func(t *testing.T) {
-			got, err := m.Vulnerable(context.Background(), testcase.record, testcase.vuln)
+			ctx, span := tracer.Start(ctx, t.Name())
+			defer span.End()
+			got, err := m.Vulnerable(ctx, testcase.record, testcase.vuln)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -29,6 +36,8 @@ func TestVulnerable(t *testing.T) {
 	}
 
 	t.Run("Unfixed", func(t *testing.T) {
+		ctx, span := tracer.Start(ctx, t.Name())
+		defer span.End()
 		testcases := []testcase{
 			{
 				name: "SameArch",
@@ -66,11 +75,12 @@ func TestVulnerable(t *testing.T) {
 			},
 		}
 		for _, testcase := range testcases {
-			t.Run(testcase.name, inner(&testcase))
+			t.Run(testcase.name, inner(&testcase, ctx))
 		}
 	})
 	t.Run("Fixed", func(t *testing.T) {
-
+		ctx, span := tracer.Start(ctx, t.Name())
+		defer span.End()
 		testcases := []testcase{
 			{
 				name: "SameArch",
@@ -125,7 +135,7 @@ func TestVulnerable(t *testing.T) {
 			},
 		}
 		for _, testcase := range testcases {
-			t.Run(testcase.name, inner(&testcase))
+			t.Run(testcase.name, inner(&testcase, ctx))
 		}
 	})
 }

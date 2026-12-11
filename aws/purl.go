@@ -21,6 +21,8 @@ const (
 
 // GeneratePURL generates an RPM PURL for a given [claircore.IndexRecord].
 func GeneratePURL(ctx context.Context, ir *claircore.IndexRecord) (packageurl.PackageURL, error) {
+	ctx, span := tracer.Start(ctx, "GeneratePURL")
+	defer span.End()
 	p := packageurl.PackageURL{
 		Type:      PURLType,
 		Namespace: PURLNamespace,
@@ -51,6 +53,8 @@ func GeneratePURL(ctx context.Context, ir *claircore.IndexRecord) (packageurl.Pa
 
 // ParsePURL parses an RPM PURL into a list of [claircore.IndexRecord]s.
 func ParsePURL(ctx context.Context, purl packageurl.PackageURL) ([]*claircore.IndexRecord, error) {
+	ctx, span := tracer.Start(ctx, "ParsePURL")
+	defer span.End()
 	ir := &claircore.IndexRecord{
 		Package: &claircore.Package{
 			Name:    purl.Name,
