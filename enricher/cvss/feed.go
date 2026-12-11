@@ -58,6 +58,8 @@ func newItemFeed(year int, r io.Reader) (*itemFeed, error) {
 // entire serialization in memory.
 
 func (f *itemFeed) WriteCVSS(ctx context.Context, w io.Writer) error {
+	ctx, span := tracer.Start(ctx, "itemFeed.WriteCVSS")
+	defer span.End()
 	// Use records directly because our parse step doesn't actually parse
 	// anything -- the Fetch step rips out the relevant JSON.
 	var skip, wrote uint

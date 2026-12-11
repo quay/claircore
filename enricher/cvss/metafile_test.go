@@ -7,9 +7,14 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/quay/claircore/test"
 )
 
 func TestMetafile(t *testing.T) {
+	t.Parallel()
+	_, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	in, err := os.Open("testdata/feed.meta")
 	if err != nil {
 		t.Fatal(err)

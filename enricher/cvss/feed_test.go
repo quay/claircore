@@ -9,7 +9,9 @@ import (
 )
 
 func TestFeedIngest(t *testing.T) {
-	ctx := test.Logging(t)
+	t.Parallel()
+	ctx, span := tracer.Start(test.RootContext(t), t.Name())
+	defer span.End()
 	in, err := os.Open("testdata/feed.json")
 	if err != nil {
 		t.Fatal(err)
