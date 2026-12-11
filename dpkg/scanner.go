@@ -57,6 +57,8 @@ func (ps *Scanner) Kind() string { return kind }
 //
 // It does not respect any dpkg configuration files.
 func (ps *Scanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircore.Package, error) {
+	ctx, span := tracer.Start(ctx, "Scanner.Scan")
+	defer span.End()
 	// Preamble
 	defer trace.StartRegion(ctx, "Scanner.Scan").End()
 	trace.Log(ctx, "layer", layer.Hash.String())
@@ -154,6 +156,8 @@ func sortpkg(a, b *claircore.Package) int {
 //
 // "Found"is used for scratch space and results are appended to the slice pointed to by "out".
 func loadDatabase(ctx context.Context, sys fs.FS, dir string, found *packages, out *[]*claircore.Package) error {
+	ctx, span := tracer.Start(ctx, "loadDatabase")
+	defer span.End()
 	slog.DebugContext(ctx, "examining package database")
 
 	// We want the "status" file.
@@ -225,6 +229,8 @@ func loadDatabase(ctx context.Context, sys fs.FS, dir string, found *packages, o
 //
 // [deb-control(5)]: https://manpages.debian.org/unstable/dpkg-dev/deb-control.5.en.html
 func parseStatus(ctx context.Context, found *packages, fn string, tp *textproto.Reader) error {
+	ctx, span := tracer.Start(ctx, "parseStatus")
+	defer span.End()
 Restart:
 	hdr, err := tp.ReadMIMEHeader()
 	for ; err == nil && len(hdr) > 0; hdr, err = tp.ReadMIMEHeader() {

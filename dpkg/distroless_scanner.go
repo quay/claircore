@@ -54,6 +54,8 @@ func (ps *DistrolessScanner) Kind() string { return distrolessKind }
 //
 // It does not respect any dpkg configuration files.
 func (ps *DistrolessScanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*claircore.Package, error) {
+	ctx, span := tracer.Start(ctx, "DistrolessScanner.Scan")
+	defer span.End()
 	defer trace.StartRegion(ctx, "Scanner.Scan").End()
 	trace.Log(ctx, "layer", layer.Hash.String())
 	slog.DebugContext(ctx, "start")
