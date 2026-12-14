@@ -82,6 +82,11 @@ func Main(m *testing.M, options ...Option) {
 	}
 
 	ctx := context.Background()
+	for _, f := range slices.Backward(options) {
+		if err := f(ctx, &mainSetup); err != nil {
+			panic(err)
+		}
+	}
 	var code int
 	ctx, span := otel.
 		Tracer("github.com/quay/claircore/test").
@@ -108,11 +113,6 @@ func Main(m *testing.M, options ...Option) {
 			os.Exit(code)
 		}
 	}()
-	for _, f := range slices.Backward(options) {
-		if err := f(ctx, &mainSetup); err != nil {
-			panic(err)
-		}
-	}
 
 	code = m.Run()
 	// Cannot call these functions before [testing.M.Run].
