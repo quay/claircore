@@ -51,8 +51,23 @@ func md5Baseline(v *claircore.Vulnerability) (string, []byte) {
 		b.WriteString(l)
 		b.WriteString(u)
 	}
+	b.WriteByte(0)
+	b.WriteString(v.NormalizedSeverity.String())
 	s := md5.Sum(b.Bytes())
 	return "md5", s[:]
+}
+
+func TestNormalizedSeverityChangesVulnerabilityHash(t *testing.T) {
+	v := claircore.Vulnerability{Severity: "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H"}
+	seen := map[string]bool{}
+	for _, severity := range []claircore.Severity{claircore.Unknown, claircore.Negligible, claircore.Low, claircore.Medium, claircore.High, claircore.Critical} {
+		v.NormalizedSeverity = severity
+		_, sum := md5Vuln(&v)
+		if seen[string(sum)] {
+			t.Fatalf("normalized severity %v reused a previous hash", severity)
+		}
+		seen[string(sum)] = true
+	}
 }
 
 func TestHashEquivalent(t *testing.T) {
@@ -75,7 +90,7 @@ func BenchmarkMD5Vuln(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				kind, hash := f(vs[0])
-				if kind != `md5` || len(hash) != 16 {
+				if kind != hashMD5 || len(hash) != 16 {
 					b.Fatal("???")
 				}
 			}
