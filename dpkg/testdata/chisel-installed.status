@@ -1,0 +1,5 @@
+Package: libc6
+Status: install ok installed
+Version: 2.39-0ubuntu8.3
+Architecture: amd64
+

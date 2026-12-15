@@ -16,6 +16,7 @@ func NewEcosystem(ctx context.Context) *indexer.Ecosystem {
 			return []indexer.PackageScanner{
 				&Scanner{},
 				&DistrolessScanner{},
+				&ChiselDetector{},
 			}, nil
 		},
 		DistributionScanners: func(ctx context.Context) ([]indexer.DistributionScanner, error) {

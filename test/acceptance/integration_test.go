@@ -186,6 +186,37 @@ func TestAcceptanceRun(t *testing.T) {
 		Run(ctx, t, auditor, []string{testFixture.Reference}, WithFixture(testFixture))
 	})
 
+	// Chiseled Ubuntu 24.04 image. The rootfs has var/lib/dpkg/status and no
+	// var/lib/dpkg/info, so only the chisel detector reports the installed
+	// binaries. curl is not in the image.
+	t.Run("ubuntu-chisel", func(t *testing.T) {
+		testFixture := &Fixture{
+			Reference: "us-central1-docker.pkg.dev/google-samples/microservices-demo/cartservice@sha256:5cdc116d6d8993d3b7f97ce9138a3a99280b9dce21e7760ef474c1c61bd72cb9",
+			Manifest:  "sha256:test",
+			VEXDocuments: [][]byte{
+				readVEX(t, "cve-2026-4242-chisel.json"),
+			},
+			Expected: []fixtures.ManifestRecord{
+				{
+					ID:      "CVE-2026-4242",
+					Product: "libssl3t64-3.0.13-0ubuntu3.4",
+					Status:  fixtures.StatusAffected,
+				},
+				{
+					ID:      "CVE-2026-4242",
+					Product: "libc6-2.39-0ubuntu8.3",
+					Status:  fixtures.StatusAffected,
+				},
+				{
+					ID:      "CVE-2026-4242",
+					Product: "curl-8.5.0-2ubuntu10",
+					Status:  fixtures.StatusAbsent,
+				},
+			},
+		}
+		Run(ctx, t, auditor, []string{testFixture.Reference}, WithFixture(testFixture))
+	})
+
 	// Test Perl module issue.
 	t.Run("perl-module", func(t *testing.T) {
 		testFixture := &Fixture{

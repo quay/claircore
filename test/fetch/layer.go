@@ -35,6 +35,7 @@ var registry = map[string]*client{
 	"ghcr.io":                    {Root: "https://ghcr.io/"},
 	"quay.io":                    {Root: "https://quay.io/"},
 	"registry.access.redhat.com": {Root: "https://registry.access.redhat.com/"},
+	"us-central1-docker.pkg.dev": {Root: "https://us-central1-docker.pkg.dev/"},
 }
 
 var pkgClient = &http.Client{

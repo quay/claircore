@@ -172,7 +172,7 @@ func loadDatabase(ctx context.Context, sys fs.FS, dir string, found *packages, o
 	// separators, so don't be alarmed by the usage of the "net/textproto"
 	// package here.
 	tp := textproto.NewReader(bufio.NewReader(db))
-	if err := parseStatus(ctx, found, fn, tp); err != nil {
+	if err := parseStatus(ctx, found, fn, tp, false); err != nil {
 		return fmt.Errorf("unable to parse status file %q: %w", fn, err)
 	}
 
@@ -223,21 +223,33 @@ func loadDatabase(ctx context.Context, sys fs.FS, dir string, found *packages, o
 //
 // Packages are stored in "found".
 //
+// When missingStatusInstalled is true, a record with no Status header is
+// treated as installed. A present Status header must still contain both "ok"
+// and "installed".
+//
 // [deb-control(5)]: https://manpages.debian.org/unstable/dpkg-dev/deb-control.5.en.html
-func parseStatus(ctx context.Context, found *packages, fn string, tp *textproto.Reader) error {
+func parseStatus(ctx context.Context, found *packages, fn string, tp *textproto.Reader, missingStatusInstalled bool) error {
 Restart:
 	hdr, err := tp.ReadMIMEHeader()
 	for ; err == nil && len(hdr) > 0; hdr, err = tp.ReadMIMEHeader() {
-		var ok, installed bool
-		for s := range strings.FieldsSeq(hdr.Get("Status")) {
-			switch s {
-			case "installed":
-				installed = true
-			case "ok":
-				ok = true
+		status := hdr.Get("Status")
+		var installedOK bool
+		switch {
+		case status == "" && missingStatusInstalled:
+			installedOK = true
+		default:
+			var ok, installed bool
+			for s := range strings.FieldsSeq(status) {
+				switch s {
+				case "installed":
+					installed = true
+				case "ok":
+					ok = true
+				}
 			}
+			installedOK = ok && installed
 		}
-		if !ok || !installed {
+		if !installedOK {
 			continue
 		}
 		name := hdr.Get("Package")
