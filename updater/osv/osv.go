@@ -510,6 +510,7 @@ type ecs struct {
 }
 
 const (
+	ecosystemCratesIO = `crates.io`
 	ecosystemGo       = `Go`
 	ecosystemMaven    = `Maven`
 	ecosystemNPM      = `npm`
@@ -657,13 +658,29 @@ func (e *ecs) Insert(ctx context.Context, log *slog.Logger, skipped *stats, name
 		if normalizeEcosystem(af.Package.Ecosystem) != dumpEcosystem {
 			continue
 		}
+		// Skip informational RustSec advisories. RustSec marks advisories
+		// that are not vulnerabilities (unmaintained, unsound, notice) with
+		// database_specific.informational. Without this check, every crate
+		// that is simply unmaintained would show up as a vulnerable package. A
+		// JSON null or missing value means a real vulnerability.
+		if af.Package.Ecosystem == ecosystemCratesIO && len(af.Database) != 0 {
+			var db struct {
+				Informational string `json:"informational"`
+			}
+			if err := json.Unmarshal(af.Database, &db); err == nil && db.Informational != "" {
+				if skipped != nil {
+					skipped.Ignored(a.ID)
+				}
+				continue
+			}
+		}
 		for _, r := range af.Ranges {
 			vers := []*rangeVer{}
 			switch r.Type {
 			case `SEMVER`:
 			case `ECOSYSTEM`:
 				switch af.Package.Ecosystem {
-				case ecosystemGo, ecosystemNPM:
+				case ecosystemCratesIO, ecosystemGo, ecosystemNPM:
 					log.WarnContext(ctx, "unexpected ECOSYSTEM range, skipping",
 						"ecosystem", af.Package.Ecosystem,
 						"advisory", a.ID)
@@ -811,13 +828,23 @@ func (e *ecs) Insert(ctx context.Context, log *slog.Logger, skipped *stats, name
 				}
 				pkgName := af.Package.PURL
 				switch af.Package.Ecosystem {
-				case ecosystemGo, ecosystemMaven, ecosystemNPM, ecosystemPyPI, ecosystemRubyGems:
+				case ecosystemCratesIO,
+					ecosystemGo,
+					ecosystemMaven,
+					ecosystemNPM,
+					ecosystemPyPI,
+					ecosystemRubyGems:
 					pkgName = af.Package.Name
 				}
 				pkg, novel := e.LookupPackage(pkgName, vs)
 				v.Package = pkg
 				switch af.Package.Ecosystem {
-				case ecosystemGo, ecosystemMaven, ecosystemNPM, ecosystemPyPI, ecosystemRubyGems:
+				case ecosystemCratesIO,
+					ecosystemGo,
+					ecosystemMaven,
+					ecosystemNPM,
+					ecosystemPyPI,
+					ecosystemRubyGems:
 					v.Package.Kind = types.BinaryPackage
 				}
 				if novel {

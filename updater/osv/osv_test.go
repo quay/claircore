@@ -759,6 +759,103 @@ var insertTestCases = []struct {
 			},
 		},
 	},
+	{
+		name: "crates_ecosystem_range_skipped",
+		dump: "crates.io",
+		ad: &advisory{
+			ID: "TEST-1",
+			Affected: []affected{
+				{
+					Package: _package{
+						Ecosystem: "crates.io",
+						Name:      "tokio",
+					},
+					Ranges: []_range{
+						{
+							Type: "ECOSYSTEM",
+							Events: []rangeEvent{
+								{
+									Introduced: "0",
+								},
+								{
+									Fixed: "1.8.4",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		expectedVulns: nil,
+	},
+	{
+		name: "crates_informational_skipped",
+		dump: "crates.io",
+		ad: &advisory{
+			ID: "TEST-1",
+			Affected: []affected{
+				{
+					Package: _package{
+						Ecosystem: "crates.io",
+						Name:      "net2",
+					},
+					Ranges: []_range{
+						{
+							Type: "SEMVER",
+							Events: []rangeEvent{
+								{
+									Introduced: "0.0.0-0",
+								},
+							},
+						},
+					},
+					Database: json.RawMessage(`{"informational":"unmaintained"}`),
+				},
+			},
+		},
+		expectedVulns: nil,
+	},
+	{
+		name: "crates_informational_null",
+		dump: "crates.io",
+		ad: &advisory{
+			ID: "TEST-1",
+			Affected: []affected{
+				{
+					Package: _package{
+						Ecosystem: "crates.io",
+						Name:      "tokio",
+					},
+					Ranges: []_range{
+						{
+							Type: "SEMVER",
+							Events: []rangeEvent{
+								{
+									Introduced: "0.1.14",
+								},
+								{
+									Fixed: "1.8.4",
+								},
+							},
+						},
+					},
+					Database: json.RawMessage(`{"informational":null}`),
+				},
+			},
+		},
+		expectedVulns: []claircore.Vulnerability{
+			{
+				Name:    "TEST-1",
+				Updater: "test",
+				Self:    test1Alias,
+				Range: &claircore.Range{
+					Lower: claircore.FromSemver(semver.MustParse("0.1.14")),
+					Upper: claircore.FromSemver(semver.MustParse("1.8.4")),
+				},
+				FixedInVersion: "1.8.4",
+			},
+		},
+	},
 }
 
 // cmpIgnore will ignore everything expect the Name, Updater, Range and FixedInVersion.
