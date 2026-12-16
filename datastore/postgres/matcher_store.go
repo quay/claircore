@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,8 +32,8 @@ func InitPostgresMatcherStore(ctx context.Context, pool *pgxpool.Pool, doMigrati
 // MatcherStore implements all interfaces in the vulnstore package
 type MatcherStore struct {
 	pool *pgxpool.Pool
-	// Initialized is used as an atomic bool for tracking initialization.
-	initialized uint32
+	// Initialized is used for tracking initialization.
+	initialized atomic.Bool
 }
 
 func NewMatcherStore(pool *pgxpool.Pool) *MatcherStore {
