@@ -21,7 +21,7 @@ require (
 	github.com/quay/claircore/toolkit v1.7.0
 	github.com/quay/claircore/updater/driver v1.0.0
 	github.com/quay/goval-parser v0.8.8
-	github.com/regclient/regclient v0.11.7
+	github.com/regclient/regclient v0.12.0
 	github.com/spdx/tools-golang v0.5.7
 	github.com/ulikunitz/xz v0.5.18
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.0
