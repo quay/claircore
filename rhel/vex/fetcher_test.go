@@ -3,6 +3,7 @@ package vex
 import (
 	"bufio"
 	"bytes"
+	"io"
 	"testing"
 
 	"github.com/klauspost/compress/snappy"
@@ -85,5 +86,28 @@ func TestFactory(t *testing.T) {
 	r = bufio.NewReader(snappy.NewReader(newData))
 	for _, err := r.ReadBytes('\n'); err == nil; _, err = r.ReadBytes('\n') {
 		t.Fatal("should not have anymore data")
+	}
+
+	// Reprocess the archive for the package-kind correction even when the
+	// vendor's change and deletion feeds have not changed.
+	f.version = "9"
+	reingested, reingestedFP, err := s.Updaters()[0].Fetch(ctx, driver.Fingerprint(f.String()))
+	if err != nil {
+		t.Fatalf("error re-fetching with the previous updater version: %v", err)
+	}
+	defer reingested.Close()
+	b, err := io.ReadAll(snappy.NewReader(reingested))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) == 0 {
+		t.Fatal("expected archive data after the updater version changed")
+	}
+	f, err = parseFingerprint(reingestedFP)
+	if err != nil {
+		t.Fatalf("fingerprint cannot be parsed: %v", err)
+	}
+	if want := s.Updaters()[0].(*Updater).fingerprintVersion(); f.version != want {
+		t.Errorf("fingerprint version: got %q, want %q", f.version, want)
 	}
 }
