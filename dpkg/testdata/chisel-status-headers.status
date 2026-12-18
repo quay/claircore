@@ -1,0 +1,14 @@
+Package: present
+Version: 1
+Architecture: amd64
+
+Package: installed
+Status: install ok installed
+Version: 2
+Architecture: amd64
+
+Package: removed
+Status: deinstall ok config-files
+Version: 3
+Architecture: amd64
+

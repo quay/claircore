@@ -973,7 +973,7 @@ func TestParsedSource(t *testing.T) {
 	found := newPackages()
 	tp := textproto.NewReader(bufio.NewReader(db))
 
-	if err := parseStatus(ctx, found, filename, tp); err != nil {
+	if err := parseStatus(ctx, found, filename, tp, false); err != nil {
 		t.Error(err)
 	}
 
@@ -1007,7 +1007,7 @@ func TestNotDB(t *testing.T) {
 	found := newPackages()
 	tp := textproto.NewReader(bufio.NewReader(db))
 
-	got := parseStatus(ctx, found, filename, tp)
+	got := parseStatus(ctx, found, filename, tp, false)
 	t.Logf("got: %v", got)
 	if want := errNotDpkgDB; !errors.Is(got, want) {
 		t.Logf("want: %v", want)
