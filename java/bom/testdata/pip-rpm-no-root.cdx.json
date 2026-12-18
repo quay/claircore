@@ -1,0 +1,24 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "metadata": {
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "python-rpm-macros",
+          "version": "3.14-12.2.hum1",
+          "purl": "pkg:rpm/hummingbird/python-rpm-macros@3.14-12.2.hum1?arch=src"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "python-pip",
+      "version": "26.3-1.hum1",
+      "purl": "pkg:rpm/hummingbird/python-pip@26.3-1.hum1?arch=src"
+    }
+  ]
+}

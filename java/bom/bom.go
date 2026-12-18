@@ -23,9 +23,6 @@ import (
 )
 
 var (
-	// ErrBadFormat is a sentinel error for Red Hat-flavor requirement checks.
-	ErrBadFormat = errors.New("java/bom: bad format")
-
 	// ErrTooLarge is returned when a document exceeds [MaxDocument].
 	ErrTooLarge = errors.New("java/bom: document exceeds size limit")
 
@@ -61,10 +58,6 @@ func FormatFromName(name string) (cyclonedx.BOMFileFormat, error) {
 	default:
 		return 0, fmt.Errorf("java/bom: %q is not a CycloneDX filename", name)
 	}
-}
-
-func formatError(msg string) error {
-	return fmt.Errorf("%w: %s", ErrBadFormat, msg)
 }
 
 // MaxDocument is the most a compressed CycloneDX document may expand to.
@@ -111,7 +104,7 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 		return nil, ErrNoComponents
 	}
 	if doc.Metadata == nil || doc.Metadata.Component == nil {
-		return nil, formatError("no root component")
+		return func(func(Package, error) bool) {}, nil
 	}
 	root := doc.Metadata.Component
 	if doc.Dependencies == nil || len(*doc.Dependencies) == 0 {
