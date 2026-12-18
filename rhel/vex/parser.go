@@ -272,7 +272,6 @@ func (p *Parser) parseDoc(ctx context.Context, doc []byte) (string, []*claircore
 			v.Description = desc
 			v.Issued = issued
 			v.Links = strings.Join(links, " ")
-			v.Severity = "Unknown"
 			v.NormalizedSeverity = claircore.Unknown
 			v.Self = selfAlias
 			v.Aliases = aliases
@@ -994,11 +993,6 @@ func (c *creator) fixedVulnerabilities(ctx context.Context, v *csaf.Vulnerabilit
 				c.metrics.BadPurlModuleName(ctx, c.docLink, st.PURL, err)
 				continue
 			}
-			sev, err := cvssVectorFromScore(st.Score)
-			if err != nil {
-				log.WarnContext(ctx, "bad score", "reason", err, "found", st.Score != nil)
-				continue
-			}
 
 			if err := init(ctx, vuln); err != nil {
 				return nil, err
@@ -1009,10 +1003,15 @@ func (c *creator) fixedVulnerabilities(ctx context.Context, v *csaf.Vulnerabilit
 				Kind:   types.BinaryPackage,
 				Module: modName,
 			}
-			vuln.Severity = sev
-			if t := st.Threat; t != nil {
-				vuln.NormalizedSeverity = common.NormalizeSeverity(t.Details)
+		}
+		if vuln.Severity == "" && st.Score != nil {
+			vuln.Severity, err = cvssVectorFromScore(st.Score)
+			if err != nil {
+				log.WarnContext(ctx, "bad score", "reason", err, "found", true)
+				continue
 			}
+		}
+		if created {
 			switch st.PURL.Type {
 			case packageurl.TypeRPM:
 				vuln.Repo = c.rc.Get(st.WFN, repoKey)
@@ -1038,6 +1037,10 @@ func (c *creator) fixedVulnerabilities(ctx context.Context, v *csaf.Vulnerabilit
 			}
 
 			commit(key, vuln)
+		}
+		// Keep the first recognized threat rating across architectures.
+		if vuln.NormalizedSeverity == claircore.Unknown && st.Threat != nil {
+			vuln.NormalizedSeverity = common.NormalizeSeverity(st.Threat.Details)
 		}
 		// Maven has no arch check. repository_url and type are not coordinates.
 		if st.PURL.Type == packageurl.TypeMaven {
@@ -1131,6 +1134,8 @@ func (c *creator) knownNotAffectedVulnerabilities(ctx context.Context, v *csaf.V
 					continue
 				}
 				vuln.Severity = s
+			} else {
+				vuln.Severity = "Unknown"
 			}
 			if t := st.Threat; t != nil {
 				vuln.NormalizedSeverity = common.NormalizeSeverity(t.Details)
