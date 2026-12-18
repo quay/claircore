@@ -232,6 +232,60 @@ func TestMatcher(t *testing.T) {
 			Want:    false,
 			Matcher: &python.Matcher{},
 		},
+		{
+			// GHSA-rvgh-pr46-x7gg spells its last affected gradio release
+			// "5.0.0-beta.2", and 5.0.0b1 is inside that range.
+			Name: "LongBetaSpellingLastAffected",
+			R: claircore.IndexRecord{
+				Package: &claircore.Package{
+					Version: "5.0.0b1",
+				},
+			},
+			V: claircore.Vulnerability{
+				Package: &claircore.Package{
+					Name: "gradio",
+				},
+				FixedInVersion: "introduced=4.38.0&lastAffected=5.0.0-beta.2",
+			},
+			Want:    true,
+			Matcher: &python.Matcher{},
+		},
+		{
+			// The same advisory against a later gradio pre-release, which is
+			// past the last affected version.
+			Name: "LongBetaSpellingPastLastAffected",
+			R: claircore.IndexRecord{
+				Package: &claircore.Package{
+					Version: "5.0.0b5",
+				},
+			},
+			V: claircore.Vulnerability{
+				Package: &claircore.Package{
+					Name: "gradio",
+				},
+				FixedInVersion: "introduced=4.38.0&lastAffected=5.0.0-beta.2",
+			},
+			Want:    false,
+			Matcher: &python.Matcher{},
+		},
+		{
+			// GHSA-62mm-xwmv-crhg uses the long spelling at both ends and
+			// khoj 2.0.0b24 sits between them.
+			Name: "LongBetaSpellingBothBounds",
+			R: claircore.IndexRecord{
+				Package: &claircore.Package{
+					Version: "2.0.0b24",
+				},
+			},
+			V: claircore.Vulnerability{
+				Package: &claircore.Package{
+					Name: "khoj",
+				},
+				FixedInVersion: "fixed=2.0.0-beta.25&introduced=2.0.0-beta.23",
+			},
+			Want:    true,
+			Matcher: &python.Matcher{},
+		},
 	}
 
 	for _, testcase := range testcases {
