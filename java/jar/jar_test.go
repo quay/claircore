@@ -582,6 +582,18 @@ func TestExtractSBOM(t *testing.T) {
 		}
 	})
 
+	t.Run("NoRoot", func(t *testing.T) {
+		doc, err := os.ReadFile("../bom/testdata/pip-rpm-no-root.cdx.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zipMember(t, "META-INF/sbom/rpm.cdx.json", doc)
+		_, err = extractSBOM(ctx, srcPath{"app.jar"}, z)
+		if !errors.Is(err, errUnpopulated) {
+			t.Fatalf("got %v, want unpopulated", err)
+		}
+	})
+
 	t.Run("NoDependencies", func(t *testing.T) {
 		doc, err := os.ReadFile("../bom/testdata/no-dependencies/empty.cdx.json")
 		if err != nil {

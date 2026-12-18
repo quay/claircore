@@ -54,7 +54,6 @@ func TestLoadCDXErrors(t *testing.T) {
 		{"NoComponentsNoRoot", "testdata/no-components/no-root.cdx.json", ErrNoComponents},
 		{"MissingDependencies", "testdata/no-dependencies/missing.cdx.json", ErrNoDependencies},
 		{"EmptyDependencies", "testdata/no-dependencies/empty.cdx.json", ErrNoDependencies},
-		{"NoRoot", "testdata/no-root.cdx.json", ErrBadFormat},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, err := os.Open(tc.path)

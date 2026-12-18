@@ -277,6 +277,8 @@ func TestSkippedSBOMDoesNotFailLayer(t *testing.T) {
 	}{
 		{"NoComponents", "bom/testdata/no-components/empty.cdx.json"},
 		{"NoDependencies", "bom/testdata/no-dependencies/empty.cdx.json"},
+		{"NoRoot", "bom/testdata/no-root.cdx.json"},
+		{"PipRPMNoRoot", "bom/testdata/pip-rpm-no-root.cdx.json"},
 		{"Unreadable", "bom/testdata/unreadable.cdx.json"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
