@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/quay/goval-parser/oval"
 
 	"github.com/quay/claircore"
+	"github.com/quay/claircore/internal/rpmver"
 	"github.com/quay/claircore/toolkit/types"
 )
 
@@ -40,10 +43,13 @@ type ProtoVulnsFunc func(def oval.Definition) ([]*claircore.Vulnerability, error
 
 // RPMDefsToVulns iterates over the definitions in an oval root and assumes RPMInfo objects and states.
 //
-// Each Criterion encountered with an EVR string will be translated into a claircore.Vulnerability
+// Each criterion with an EVR string becomes a vulnerability. Sibling
+// less-than checks on the same RPM object and architecture in an explicit
+// AND group use the earliest bound.
 func RPMDefsToVulns(ctx context.Context, root *oval.Root, protoVulns ProtoVulnsFunc) ([]*claircore.Vulnerability, error) {
 	vulns := make([]*claircore.Vulnerability, 0, 10000)
-	cris := []*oval.Criterion{}
+	var cris []rpmCriterion
+	bounds := make(map[rpmBoundKey]int) // Index of the first finding for each bound.
 	for _, def := range root.Definitions.Definitions {
 		// create our prototype vulnerability
 		protoVulns, err := protoVulns(def)
@@ -53,14 +59,21 @@ func RPMDefsToVulns(ctx context.Context, root *oval.Root, protoVulns ProtoVulnsF
 				"def_id", def.ID)
 			continue
 		}
+		if len(protoVulns) == 0 {
+			continue
+		}
 		// recursively collect criterions for this definition
-		cris := cris[:0]
-		walkCriterion(ctx, &def.Criteria, &cris)
+		cris = cris[:0]
+		walkCriteria(&def.Criteria, func(group *oval.Criteria, criterion *oval.Criterion) {
+			cris = append(cris, rpmCriterion{Criterion: criterion, group: group})
+		})
 		enabledModules := getEnabledModules(cris)
 		if len(enabledModules) == 0 {
 			// add default empty module
 			enabledModules = append(enabledModules, "")
 		}
+		clear(bounds)
+		findingsPerCriterion := len(enabledModules) * len(protoVulns)
 		// unpack criterions into vulnerabilities
 		for _, criterion := range cris {
 			// if test object is not rmpinfo_test the provided test is not
@@ -128,6 +141,36 @@ func RPMDefsToVulns(ctx context.Context, root *oval.Root, protoVulns ProtoVulnsF
 				}
 			}
 
+			if criterion.group.Operator == "AND" && len(criterion.group.Criterions) > 1 && !criterion.Negate &&
+				len(objRefs) == 1 && len(stateRefs) == 1 && test.(*oval.RPMInfoTest).Check == "at least one" &&
+				state.EVR.Operation == oval.OpLessThan && state.Epoch == nil && state.Release == nil &&
+				state.RPMVersion == nil && state.SignatureKeyID == nil {
+				key := rpmBoundKey{group: criterion.group, object: objRef}
+				if arch := state.Arch; arch != nil {
+					key.archOp, key.arch = arch.Operation, arch.Body
+					// Only reorder alternatives that contain no regex metacharacters.
+					if arch.Operation == oval.OpPatternMatch && literalArchAlternatives.MatchString(arch.Body) {
+						alternatives := strings.Split(arch.Body, "|")
+						slices.Sort(alternatives)
+						key.arch = strings.Join(slices.Compact(alternatives), "|")
+					}
+				}
+				if i, ok := bounds[key]; !ok {
+					bounds[key] = len(vulns)
+				} else {
+					previous, previousErr := rpmver.Parse(vulns[i].FixedInVersion)
+					current, currentErr := rpmver.Parse(state.EVR.Body)
+					if previousErr == nil && currentErr == nil {
+						if rpmver.Compare(&current, &previous) < 0 {
+							for _, vuln := range vulns[i : i+findingsPerCriterion] {
+								vuln.FixedInVersion = state.EVR.Body
+							}
+						}
+						continue
+					}
+				}
+			}
+
 			for _, module := range enabledModules {
 				for _, protoVuln := range protoVulns {
 					vuln := *protoVuln
@@ -165,23 +208,29 @@ func mapArchOp(op oval.Operation) claircore.ArchOp {
 	return claircore.ArchOp(0)
 }
 
-// walkCriterion recursively extracts Criterions from a root Crteria node in a depth
-// first manor.
-//
-// a pointer to a slice header is modified in place when appending
-func walkCriterion(ctx context.Context, node *oval.Criteria, cris *[]*oval.Criterion) {
-	// recursive to leafs
-	for _, criteria := range node.Criterias {
-		walkCriterion(ctx, &criteria, cris)
+type rpmCriterion struct {
+	*oval.Criterion
+	group *oval.Criteria
+}
+
+type rpmBoundKey struct {
+	group        *oval.Criteria
+	object, arch string
+	archOp       oval.Operation
+}
+
+var literalArchAlternatives = regexp.MustCompile(`^[A-Za-z0-9_-]+(\|[A-Za-z0-9_-]+)+$`)
+
+func walkCriteria(node *oval.Criteria, visit func(*oval.Criteria, *oval.Criterion)) {
+	for i := range node.Criterias {
+		walkCriteria(&node.Criterias[i], visit)
 	}
-	// search for criterions at current node
-	for _, criterion := range node.Criterions {
-		c := criterion
-		*cris = append(*cris, &c)
+	for i := range node.Criterions {
+		visit(node, &node.Criterions[i])
 	}
 }
 
-func getEnabledModules(cris []*oval.Criterion) []string {
+func getEnabledModules(cris []rpmCriterion) []string {
 	enabledModules := []string{}
 	for _, criterion := range cris {
 		matches := moduleCommentRegex.FindStringSubmatch(criterion.Comment)

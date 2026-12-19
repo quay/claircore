@@ -40,7 +40,9 @@ func DpkgDefsToVulns(ctx context.Context, root *oval.Root, protoVulns ProtoVulns
 		}
 		// recursively collect criterions for this definition
 		cris := cris[:0]
-		walkCriterion(ctx, &def.Criteria, &cris)
+		walkCriteria(&def.Criteria, func(_ *oval.Criteria, criterion *oval.Criterion) {
+			cris = append(cris, criterion)
+		})
 		// unpack criterions into vulnerabilities
 		for _, criterion := range cris {
 			test, err := TestLookup(root, criterion.TestRef, func(kind string) bool {
