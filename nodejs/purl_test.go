@@ -47,6 +47,18 @@ func TestRoundTripIndexRecordNodeJS(t *testing.T) {
 			},
 		},
 		{
+			name: "scoped",
+			ir: &claircore.IndexRecord{
+				Package: &claircore.Package{
+					Name:    "@babel/traverse",
+					Version: "7.23.0",
+					Kind:    types.BinaryPackage,
+					Source:  &claircore.Package{},
+				},
+				Repository: &Repository,
+			},
+		},
+		{
 			name: "bad-version",
 			ir: &claircore.IndexRecord{
 				Package: &claircore.Package{
@@ -115,6 +127,21 @@ func TestGeneratePURL(t *testing.T) {
 				Version: "4.18.2",
 			},
 		},
+		{
+			name: "scoped",
+			ir: &claircore.IndexRecord{
+				Package: &claircore.Package{
+					Name:    "@babel/traverse",
+					Version: "7.23.0",
+				},
+			},
+			want: packageurl.PackageURL{
+				Type:      PURLType,
+				Namespace: "@babel",
+				Name:      "traverse",
+				Version:   "7.23.0",
+			},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -131,6 +158,45 @@ func TestGeneratePURL(t *testing.T) {
 				t.Fatalf("purl mismatch (-got +want):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestScopedPURLString(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const want = "pkg:npm/%40babel/traverse@7.23.0"
+
+	p, err := GeneratePURL(ctx, &claircore.IndexRecord{
+		Package: &claircore.Package{Name: "@babel/traverse", Version: "7.23.0"},
+	})
+	if err != nil {
+		t.Fatalf("GeneratePURL: %v", err)
+	}
+	if got := p.ToString(); got != want {
+		t.Errorf("GeneratePURL: got %q, want %q", got, want)
+	}
+
+	for _, in := range []string{want, "pkg:npm/@babel/traverse@7.23.0"} {
+		p, err := packageurl.FromString(in)
+		if err != nil {
+			t.Fatalf("FromString(%q): %v", in, err)
+		}
+		irs, err := ParsePURL(ctx, p)
+		if err != nil {
+			t.Fatalf("ParsePURL(%q): %v", in, err)
+		}
+		if got := irs[0].Package.Name; got != "@babel/traverse" {
+			t.Errorf("ParsePURL(%q): got name %q, want %q", in, got, "@babel/traverse")
+		}
+	}
+
+	// The purl.Registry passes "none" for an empty namespace.
+	irs, err := ParsePURL(ctx, packageurl.PackageURL{Type: PURLType, Namespace: "none", Name: "express", Version: "4.18.2"})
+	if err != nil {
+		t.Fatalf("ParsePURL: %v", err)
+	}
+	if got := irs[0].Package.Name; got != "express" {
+		t.Errorf("ParsePURL with none namespace: got name %q, want %q", got, "express")
 	}
 }
 
