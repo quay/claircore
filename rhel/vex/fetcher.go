@@ -42,11 +42,13 @@ var (
 //
 // This helps to ensure that we only persist one copy of an advisory in the worst possible case. In most cases,
 // after the initial load, the number of processed files should be very small.
+// Fetch returns [driver.Unchanged] when both feeds are unchanged and no archive reload is needed.
 func (u *Updater) Fetch(ctx context.Context, hint driver.Fingerprint) (io.ReadCloser, driver.Fingerprint, error) {
 	fp, err := parseFingerprint(hint)
 	if err != nil {
 		return nil, hint, err
 	}
+	previous := *fp
 
 	f, err := tmp.NewFile("", "rhel-vex.")
 	if err != nil {
@@ -98,6 +100,12 @@ func (u *Updater) Fetch(ctx context.Context, hint driver.Fingerprint) (io.ReadCl
 	err = u.processDeletions(ctx, cw, fp, changed)
 	if err != nil {
 		return nil, hint, err
+	}
+
+	// A missing deletions ETag cannot establish that the feed is unchanged.
+	if !processArchive && previous.deletionsEtag != "" &&
+		fp.changesEtag == previous.changesEtag && fp.deletionsEtag == previous.deletionsEtag {
+		return nil, hint, driver.Unchanged
 	}
 
 	if processArchive {
