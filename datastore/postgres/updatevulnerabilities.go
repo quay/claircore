@@ -70,16 +70,16 @@ func (s *MatcherStore) UpdateVulnerabilities(ctx context.Context, updater string
 
 // DeltaUpdateVulnerabilities implements vulnstore.Updater.
 //
-// It is similar to UpdateVulnerabilities but support processing of
-// partial data as opposed to needing an entire vulnerability database
-// Order of operations:
-//   - Create a new UpdateOperation
-//   - Query existing vulnerabilities for the updater
-//   - Discount and vulnerabilities with newer updates and deleted vulnerabilities
-//   - Update the associated updateOperation for the remaining existing vulnerabilities
-//   - Insert the new vulnerabilities
-//   - Associate new vulnerabilities with new updateOperation
+// It replaces findings by name and carries forward findings whose names are
+// neither present in the delta nor explicitly deleted.
 func (s *MatcherStore) DeltaUpdateVulnerabilities(ctx context.Context, updater string, fingerprint driver.Fingerprint, vulns []*claircore.Vulnerability, deletedVulns []string) (uuid.UUID, error) {
+	excludedNames := make([]string, 0, len(vulns)+len(deletedVulns))
+	excludedNames = append(excludedNames, deletedVulns...)
+	// A name replaces its old rows even if its incoming findings are skipped.
+	for _, v := range vulns {
+		excludedNames = append(excludedNames, v.Name)
+	}
+
 	iterVulns := func(yield func(*claircore.Vulnerability, error) bool) {
 		for i := range vulns {
 			if !yield(vulns[i], nil) {
@@ -87,17 +87,12 @@ func (s *MatcherStore) DeltaUpdateVulnerabilities(ctx context.Context, updater s
 			}
 		}
 	}
-	delVulns := func(yield func(string, error) bool) {
-		for _, s := range deletedVulns {
-			if !yield(s, nil) {
-				break
-			}
-		}
-	}
-	return s.updateVulnerabilities(ctx, updater, fingerprint, iterVulns, delVulns)
+	return s.updateVulnerabilities(ctx, updater, fingerprint, iterVulns, excludedNames)
 }
 
 var (
+	//go:embed query/updatevulnerabilities_associate_existing.sql
+	updateVulnerabilitiesAssociateExisting string
 	//go:embed query/updatevulnerabilities_associate_update_operation_vuln.sql
 	updateVulnerabilitiesAssociateUpdateOperationVuln string
 	//go:embed query/updatevulnerabilities_select_vuln_by_hash.sql
@@ -118,32 +113,12 @@ var (
 	updateVulnerabilitiesInsertVuln string
 )
 
-func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string, fingerprint driver.Fingerprint, vulnIter datastore.VulnerabilityIter, delIter datastore.Iter[string]) (uuid.UUID, error) {
+// A nil excludedNames denotes a full update.
+func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string, fingerprint driver.Fingerprint, vulnIter datastore.VulnerabilityIter, excludedNames []string) (uuid.UUID, error) {
 	const (
 		// Create makes a new update operation and returns the reference and ID.
-		create = `INSERT INTO update_operation (updater, fingerprint, kind) VALUES ($1, $2, 'vulnerability') RETURNING id, ref;`
-		// Select existing vulnerabilities that are associated with the latest_update_operation.
-		selectExisting = `
-		SELECT
-			"name",
-			"vuln"."id"
-		FROM
-			"vuln"
-			INNER JOIN "uo_vuln" ON ("vuln"."id" = "uo_vuln"."vuln")
-			INNER JOIN "latest_update_operations" ON (
-			"latest_update_operations"."id" = "uo_vuln"."uo"
-			)
-		WHERE
-			(
-			"latest_update_operations"."kind" = 'vulnerability'
-			)
-		AND
-			(
-			"vuln"."updater" = $1
-			)`
-		// assocExisting associates existing vulnerabilities with new update operations
-		assocExisting = `INSERT INTO uo_vuln (uo, vuln) VALUES ($1, $2) ON CONFLICT DO NOTHING;`
-		refreshView   = `REFRESH MATERIALIZED VIEW CONCURRENTLY latest_update_operations;`
+		create      = `INSERT INTO update_operation (updater, fingerprint, kind) VALUES ($1, $2, 'vulnerability') RETURNING id, ref;`
+		refreshView = `REFRESH MATERIALIZED VIEW CONCURRENTLY latest_update_operations;`
 	)
 
 	var uoID uint64
@@ -165,7 +140,7 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 		return uuid.Nil, fmt.Errorf("failed to create update_operation: %w", err)
 	}
 
-	delta := delIter != nil
+	delta := excludedNames != nil
 	updateVulnerabilitiesCounter.WithLabelValues("create", strconv.FormatBool(delta)).Add(1)
 	updateVulnerabilitiesDuration.WithLabelValues("create", strconv.FormatBool(delta)).Observe(time.Since(start).Seconds())
 
@@ -174,64 +149,13 @@ func (s *MatcherStore) updateVulnerabilities(ctx context.Context, updater string
 
 	if delta {
 		log = log.With("mode", "delta")
-		// Get existing vulns
-		// The reason this still works even though the new update_operation
-		// is already created is because the latest_update_operation view isn't updated until
-		// the end of this function.
+		// The view still points at the previous operation until the refresh.
 		start = time.Now()
-		rows, err := s.pool.Query(ctx, selectExisting, updater)
-		if err != nil {
-			return uuid.Nil, fmt.Errorf("failed to get existing vulns: %w", err)
+		if _, err := tx.Exec(ctx, updateVulnerabilitiesAssociateExisting, uoID, updater, excludedNames); err != nil {
+			return uuid.Nil, fmt.Errorf("failed to carry forward vulnerability associations: %w", err)
 		}
-		defer rows.Close()
-		updateVulnerabilitiesCounter.WithLabelValues("selectExisting", strconv.FormatBool(delta)).Add(1)
-		updateVulnerabilitiesDuration.WithLabelValues("selectExisting", strconv.FormatBool(delta)).Observe(time.Since(start).Seconds())
-
-		oldVulns := make(map[string][]string)
-		for rows.Next() {
-			var tmpID int64
-			var ID, name string
-			err := rows.Scan(
-				&name,
-				&tmpID,
-			)
-
-			ID = strconv.FormatInt(tmpID, 10)
-			if err != nil {
-				return uuid.Nil, fmt.Errorf("failed to scan vulnerability: %w", err)
-			}
-			oldVulns[name] = append(oldVulns[name], ID)
-		}
-		if err := rows.Err(); err != nil {
-			return uuid.Nil, fmt.Errorf("error reading existing vulnerabilities: %w", err)
-		}
-
-		if len(oldVulns) > 0 {
-			for v := range vulnIter {
-				// If we have an existing vuln in the new batch
-				// delete it from the oldVulns map so it doesn't
-				// get associated with the new update_operation.
-				delete(oldVulns, v.Name)
-			}
-			for delName := range delIter {
-				// If we have an existing vuln that has been signaled
-				// as deleted by the updater then delete it so it doesn't
-				// get associated with the new update_operation.
-				delete(oldVulns, delName)
-			}
-		}
-		start = time.Now()
-		// Associate already existing vulnerabilities with new update_operation.
-		for _, vs := range oldVulns {
-			for _, vID := range vs {
-				_, err := tx.Exec(ctx, assocExisting, uoID, vID)
-				if err != nil {
-					return uuid.Nil, fmt.Errorf("could not update old vulnerability with new UO: %w", err)
-				}
-			}
-		}
-		updateVulnerabilitiesCounter.WithLabelValues("assocExisting", strconv.FormatBool(delta)).Add(float64(len(oldVulns)))
-		updateVulnerabilitiesDuration.WithLabelValues("assocExisting", strconv.FormatBool(delta)).Observe(time.Since(start).Seconds())
+		updateVulnerabilitiesCounter.WithLabelValues("assocExisting", "true").Inc()
+		updateVulnerabilitiesDuration.WithLabelValues("assocExisting", "true").Observe(time.Since(start).Seconds())
 	}
 
 	// batch insert vulnerabilities
