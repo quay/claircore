@@ -11,7 +11,6 @@ import (
 	"iter"
 	"log/slog"
 	"path"
-	"slices"
 	"strings"
 	"unique"
 
@@ -119,12 +118,6 @@ func LoadCDX(ctx context.Context, r io.ReaderAt, format cyclonedx.BOMFileFormat)
 	}
 	cmps := *doc.Components
 	deps := *doc.Dependencies
-	depidx := slices.IndexFunc(deps, func(d cyclonedx.Dependency) bool {
-		return d.Ref == root.BOMRef
-	})
-	if depidx == -1 {
-		return nil, fmt.Errorf("java/bom: missing dependencies of root component %q", root.BOMRef)
-	}
 
 	// A package starts with the root CPE. An excluded framework's provides
 	// entry replaces that list with the framework CPE. A package named by
