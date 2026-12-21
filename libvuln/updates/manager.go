@@ -332,7 +332,7 @@ func (m *Manager) driveUpdater(ctx context.Context, u driver.Updater) (err error
 		var ers []driver.EnrichmentRecord
 		ers, err = eu.ParseEnrichment(ctx, vulnDB)
 		if err != nil {
-			err = fmt.Errorf("enrichment database parse failed: %v", err)
+			err = fmt.Errorf("enrichment database parse failed: %w", err)
 			return
 		}
 
@@ -344,7 +344,7 @@ func (m *Manager) driveUpdater(ctx context.Context, u driver.Updater) (err error
 			var deletedVulns []string
 			vulns, deletedVulns, err = du.DeltaParse(ctx, vulnDB)
 			if err != nil {
-				err = fmt.Errorf("vulnerability database delta parse failed: %v", err)
+				err = fmt.Errorf("vulnerability database delta parse failed: %w", err)
 				return
 			}
 
@@ -353,7 +353,7 @@ func (m *Manager) driveUpdater(ctx context.Context, u driver.Updater) (err error
 		default:
 			vulns, err = u.Parse(ctx, vulnDB)
 			if err != nil {
-				err = fmt.Errorf("vulnerability database parse failed: %v", err)
+				err = fmt.Errorf("vulnerability database parse failed: %w", err)
 				return
 			}
 
@@ -361,7 +361,7 @@ func (m *Manager) driveUpdater(ctx context.Context, u driver.Updater) (err error
 		}
 	}
 	if err != nil {
-		err = fmt.Errorf("failed to update: %v", err)
+		err = fmt.Errorf("failed to update: %w", err)
 		return
 	}
 	log.InfoContext(ctx, "successful update", "ref", ref)

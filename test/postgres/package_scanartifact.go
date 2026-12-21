@@ -47,7 +47,7 @@ INSERT INTO layer (hash) VALUES ($1);
 
 	_, err := pool.Exec(ctx, insertLayer, &layerHash)
 	if err != nil {
-		return fmt.Errorf("failed to insert layer %v", err)
+		return fmt.Errorf("failed to insert layer %w", err)
 	}
 
 	n := len(scnrs)
@@ -55,7 +55,7 @@ INSERT INTO layer (hash) VALUES ($1);
 		nn := i % n
 		_, err := pool.Exec(ctx, query, &layerHash, &pkg.ID, &pkg.Source.ID, &nn, &pkg.PackageDB, &pkg.RepositoryHint, &pkg.Filepath)
 		if err != nil {
-			return fmt.Errorf("failed to insert scan artifact %v", err)
+			return fmt.Errorf("failed to insert scan artifact %w", err)
 		}
 	}
 

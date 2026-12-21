@@ -132,13 +132,13 @@ func New(ctx context.Context, opts *Options, cl *http.Client) (*Libindex, error)
 
 	err = l.store.RegisterScanners(ctx, vscnrs)
 	if err != nil {
-		return nil, fmt.Errorf("failed to register configured scanners: %v", err)
+		return nil, fmt.Errorf("failed to register configured scanners: %w", err)
 	}
 
 	// set the indexer's state
 	err = l.setState(ctx, vscnrs)
 	if err != nil {
-		return nil, fmt.Errorf("failed to set the indexer state: %v", err)
+		return nil, fmt.Errorf("failed to set the indexer state: %w", err)
 	}
 
 	slog.InfoContext(ctx, "registered configured scanners")

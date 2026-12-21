@@ -80,7 +80,7 @@ func coalesce(ctx context.Context, s *Controller) (State, error) {
 		}
 		coalescer, err := ecosystem.Coalescer(gctx)
 		if err != nil {
-			return Terminal, fmt.Errorf("failed to get coalescer from ecosystem: %v", err)
+			return Terminal, fmt.Errorf("failed to get coalescer from ecosystem: %w", err)
 		}
 		// Dispatch.
 		g.Go(func() error {

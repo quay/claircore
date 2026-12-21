@@ -67,13 +67,13 @@ func (c *Coalescer) Coalesce(ctx context.Context, layerArtifacts []*indexer.Laye
 			// get the digest and index of the layer this pkg was introduced in.
 			introDigest, introIndex, err := packageSearcher.Search(pkg)
 			if err != nil {
-				return nil, fmt.Errorf("search for package introduction info failed: %v", err)
+				return nil, fmt.Errorf("search for package introduction info failed: %w", err)
 			}
 
 			// get the distribution associated with ths layer index
 			dist, err := distSearcher.Search(introIndex)
 			if err != nil {
-				return nil, fmt.Errorf("search for distribution to tag package failed: %v", err)
+				return nil, fmt.Errorf("search for distribution to tag package failed: %w", err)
 			}
 
 			// pack env

@@ -17,7 +17,7 @@ func InsertDistributions(ctx context.Context, pool *pgxpool.Pool, dists []*clair
 			($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 			&dist.ID, &dist.Name, &dist.DID, &dist.Version, &dist.VersionCodeName, &dist.VersionID, &dist.Arch, &dist.CPE, &dist.PrettyName)
 		if err != nil {
-			return fmt.Errorf("failed to insert test distribution %v: %v", dist, err)
+			return fmt.Errorf("failed to insert test distribution %v: %w", dist, err)
 		}
 	}
 	return nil

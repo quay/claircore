@@ -308,7 +308,7 @@ func (u *updater) Fetch(ctx context.Context, fingerprint driver.Fingerprint) (io
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to retrieve JSON database: %v", err)
+		return nil, "", fmt.Errorf("failed to retrieve JSON database: %w", err)
 	}
 
 	fp := resp.Header.Get("Last-Modified")

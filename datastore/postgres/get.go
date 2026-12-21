@@ -188,7 +188,7 @@ func (s *MatcherStore) Get(ctx context.Context, records []*claircore.IndexRecord
 		}
 	}
 	if err := res.Close(); err != nil {
-		return nil, fmt.Errorf("some weird batch error: %v", err)
+		return nil, fmt.Errorf("some weird batch error: %w", err)
 	}
 
 	getVulnerabilitiesCounter.WithLabelValues("query_batch").Add(1)
@@ -199,7 +199,7 @@ func (s *MatcherStore) Get(ctx context.Context, records []*claircore.IndexRecord
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("failed to commit tx: %v", err)
+		return nil, fmt.Errorf("failed to commit tx: %w", err)
 	}
 	return results, nil
 }

@@ -71,7 +71,7 @@ func (s *IndexerStore) IndexManifest(ctx context.Context, ir *claircore.IndexRep
 
 		v, err := toValues(*record)
 		if err != nil {
-			return fmt.Errorf("received a record with an invalid id: %v", err)
+			return fmt.Errorf("received a record with an invalid id: %w", err)
 		}
 
 		// if source package exists create record
@@ -112,7 +112,7 @@ func toValues(r claircore.IndexRecord) ([4]*uint64, error) {
 	if r.Package.Source != nil {
 		id, err := strconv.ParseUint(r.Package.Source.ID, 10, 64)
 		if err != nil {
-			return res, fmt.Errorf("source package id %v: %v", r.Package.ID, err)
+			return res, fmt.Errorf("source package id %v: %w", r.Package.ID, err)
 		}
 		res[0] = &id
 	}
@@ -120,7 +120,7 @@ func toValues(r claircore.IndexRecord) ([4]*uint64, error) {
 	if r.Package != nil {
 		id, err := strconv.ParseUint(r.Package.ID, 10, 64)
 		if err != nil {
-			return res, fmt.Errorf("package id %v: %v", r.Package.ID, err)
+			return res, fmt.Errorf("package id %v: %w", r.Package.ID, err)
 		}
 		res[1] = &id
 
@@ -129,7 +129,7 @@ func toValues(r claircore.IndexRecord) ([4]*uint64, error) {
 	if r.Distribution != nil {
 		id, err := strconv.ParseUint(r.Distribution.ID, 10, 64)
 		if err != nil {
-			return res, fmt.Errorf("distribution id %v: %v", r.Distribution.ID, err)
+			return res, fmt.Errorf("distribution id %v: %w", r.Distribution.ID, err)
 		}
 		res[2] = &id
 	}

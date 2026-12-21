@@ -291,7 +291,7 @@ func (u *Updater) processChanges(ctx context.Context, w io.Writer, fp *fingerpri
 		return fmt.Errorf("unable to copy resp body to tempfile: %w", err)
 	}
 	if n, err := tf.Seek(0, io.SeekStart); err != nil || n != 0 {
-		return fmt.Errorf("unable to seek changes to start: at %d, %v", n, err)
+		return fmt.Errorf("unable to seek changes to start: at %d, %w", n, err)
 	}
 
 	rd := csv.NewReader(tf)

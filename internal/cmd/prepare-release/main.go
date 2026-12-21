@@ -100,7 +100,7 @@ func run() error {
 	if branch == "" {
 		out, err := exec.Command("git", "branch", "--show-current").Output()
 		if err != nil {
-			return fmt.Errorf("getting current branch: %v", err)
+			return fmt.Errorf("getting current branch: %w", err)
 		}
 		branch = strings.TrimSpace(string(out))
 	}
@@ -109,7 +109,7 @@ func run() error {
 	if remote == "" {
 		out, err := exec.Command("git", "remote").Output()
 		if err != nil {
-			return fmt.Errorf("detecting remote: %v", err)
+			return fmt.Errorf("detecting remote: %w", err)
 		}
 		remote = "origin"
 		for _, r := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -128,38 +128,38 @@ func run() error {
 
 	out, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
-		return fmt.Errorf("finding repo root: %v", err)
+		return fmt.Errorf("finding repo root: %w", err)
 	}
 	repoRoot := strings.TrimSpace(string(out))
 
 	if err := fetchChangelogNotes(remote); err != nil {
-		return fmt.Errorf("fetching changelog notes: %v", err)
+		return fmt.Errorf("fetching changelog notes: %w", err)
 	}
 
 	prevTag, err := getPreviousTag()
 	if err != nil {
-		return fmt.Errorf("finding previous tag: %v", err)
+		return fmt.Errorf("finding previous tag: %w", err)
 	}
 	slog.Info("found previous tag", "tag", prevTag)
 
 	if dryRun {
 		slog.Info("changelog preview")
 		if err := renderChangelog(os.Stdout, prevTag, version, branch); err != nil {
-			return fmt.Errorf("rendering changelog: %v", err)
+			return fmt.Errorf("rendering changelog: %w", err)
 		}
 	} else {
 		if err := updateChangelogFile(repoRoot, prevTag, version, branch); err != nil {
-			return fmt.Errorf("updating changelog: %v", err)
+			return fmt.Errorf("updating changelog: %w", err)
 		}
 	}
 
 	prBranch := "ready-" + version
 	if err := createAndPushBranch(prBranch, version, remote, dryRun); err != nil {
-		return fmt.Errorf("creating branch: %v", err)
+		return fmt.Errorf("creating branch: %w", err)
 	}
 
 	if err := createPR(repo, branch, prBranch, version, dryRun); err != nil {
-		return fmt.Errorf("creating PR: %v", err)
+		return fmt.Errorf("creating PR: %w", err)
 	}
 
 	fmt.Printf(`

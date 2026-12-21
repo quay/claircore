@@ -17,7 +17,7 @@ func InsertRepositories(ctx context.Context, pool *pgxpool.Pool, repos []*clairc
 			($1, $2, $3, $4);`,
 			&repo.ID, &repo.Name, &repo.Key, &repo.URI)
 		if err != nil {
-			return fmt.Errorf("failed to insert test repository %v: %v", repo, err)
+			return fmt.Errorf("failed to insert test repository %v: %w", repo, err)
 		}
 	}
 	return nil

@@ -344,7 +344,7 @@ func (a *RemoteFetchArena) fetchFileForCache(ctx context.Context, desc *claircor
 	}
 	url, err := url.ParseRequestURI(desc.URI)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse remote path uri: %v", err)
+		return nil, fmt.Errorf("failed to parse remote path uri: %w", err)
 	}
 	vh, want := digest.Hash(), digest.Checksum()
 

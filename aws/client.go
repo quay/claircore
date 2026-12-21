@@ -148,7 +148,7 @@ func (c *Client) Updates(ctx context.Context) (io.ReadCloser, error) {
 		}
 		gz, err := gzip.NewReader(tf)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create gzip reader: %v", err)
+			return nil, fmt.Errorf("failed to create gzip reader: %w", err)
 		}
 
 		log.DebugContext(ctx, "success")
@@ -176,11 +176,11 @@ func (c *Client) getMirrors(ctx context.Context, list string) error {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, list, nil)
 	if err != nil {
-		return fmt.Errorf("failed to create request for mirror list: %v", err)
+		return fmt.Errorf("failed to create request for mirror list: %w", err)
 	}
 	resp, err := c.c.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to make request for mirrors: %v", err)
+		return fmt.Errorf("failed to make request for mirrors: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -197,7 +197,7 @@ func (c *Client) getMirrors(ctx context.Context, list string) error {
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("failed to read http body: %v", err)
+		return fmt.Errorf("failed to read http body: %w", err)
 	}
 
 	b := strings.TrimSuffix(string(body), "\n")
@@ -206,7 +206,7 @@ func (c *Client) getMirrors(ctx context.Context, list string) error {
 	for u := range urls {
 		uu, err := url.Parse(u)
 		if err != nil {
-			return fmt.Errorf("could not parse returned mirror %v as URL: %v", u, err)
+			return fmt.Errorf("could not parse returned mirror %v as URL: %w", u, err)
 		}
 		c.mirrors = append(c.mirrors, uu)
 	}

@@ -417,7 +417,7 @@ func getLatestVulnerabilities(ctx context.Context, pool *pgxpool.Pool, updater s
 		)
 		v.ID = strconv.FormatInt(id, 10)
 		if err != nil {
-			return nil, fmt.Errorf("failed to scan vulnerability: %v", err)
+			return nil, fmt.Errorf("failed to scan vulnerability: %w", err)
 		}
 		results = append(results, v)
 	}

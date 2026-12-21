@@ -138,7 +138,7 @@ SELECT DISTINCT(updater), kind FROM update_operation;
 	)
 	rows, err := pool.Query(ctx, selectUpdaters)
 	if err != nil {
-		return nil, fmt.Errorf("error selecting distinct updaters: %v", err)
+		return nil, fmt.Errorf("error selecting distinct updaters: %w", err)
 	}
 	defer rows.Close()
 
@@ -153,7 +153,7 @@ SELECT DISTINCT(updater), kind FROM update_operation;
 		case nil:
 			// hop out
 		default:
-			return nil, fmt.Errorf("error scanning updater: %v", err)
+			return nil, fmt.Errorf("error scanning updater: %w", err)
 		}
 		updaters[kind] = append(updaters[kind], updater)
 	}
@@ -190,7 +190,7 @@ WHERE array_length(ordered_ops.refs, 1) > $2;
 	case nil:
 	default:
 		gcCounter.WithLabelValues("updateOps", "false").Inc()
-		return nil, 0, fmt.Errorf("error querying for update operations: %v", err)
+		return nil, 0, fmt.Errorf("error querying for update operations: %w", err)
 	}
 
 	gcCounter.WithLabelValues("updateOps", "true").Inc()

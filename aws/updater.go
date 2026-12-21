@@ -44,19 +44,19 @@ func (u *Updater) Configure(ctx context.Context, _ driver.ConfigUnmarshaler, c *
 func (u *Updater) Fetch(ctx context.Context, fingerprint driver.Fingerprint) (io.ReadCloser, driver.Fingerprint, error) {
 	client, err := NewClient(ctx, u.c, u.release)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to create client: %v", err)
+		return nil, "", fmt.Errorf("failed to create client: %w", err)
 	}
 
 	tctx, cancel := context.WithTimeout(ctx, defaultOpTimeout)
 	defer cancel()
 	repoMD, err := client.RepoMD(tctx)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to retrieve repo metadata: %v", err)
+		return nil, "", fmt.Errorf("failed to retrieve repo metadata: %w", err)
 	}
 
 	updatesRepoMD, err := repoMD.Repo(alas.UpdateInfo, "")
 	if err != nil {
-		return nil, "", fmt.Errorf("updates repo metadata could not be retrieved: %v", err)
+		return nil, "", fmt.Errorf("updates repo metadata could not be retrieved: %w", err)
 	}
 	if updatesRepoMD.Checksum.Sum == string(fingerprint) {
 		return nil, fingerprint, driver.Unchanged
@@ -66,7 +66,7 @@ func (u *Updater) Fetch(ctx context.Context, fingerprint driver.Fingerprint) (io
 	defer cancel()
 	rc, err := client.Updates(tctx)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to retrieve update info: %v", err)
+		return nil, "", fmt.Errorf("failed to retrieve update info: %w", err)
 	}
 
 	return rc, driver.Fingerprint(updatesRepoMD.Checksum.Sum), nil
@@ -77,7 +77,7 @@ func (u *Updater) Parse(ctx context.Context, contents io.ReadCloser) ([]*clairco
 	dec := xml.NewDecoder(contents)
 	dec.CharsetReader = xmlutil.CharsetReader
 	if err := dec.Decode(&updates); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal updates xml: %v", err)
+		return nil, fmt.Errorf("failed to unmarshal updates xml: %w", err)
 	}
 	dist := releaseToDist(u.release)
 

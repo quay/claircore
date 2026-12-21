@@ -18,7 +18,7 @@ func Connect(ctx context.Context, connString string, applicationName string) (*p
 	// and a cleaner api around bulk inserts
 	cfg, err := pgxpool.ParseConfig(connString)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse ConnString: %v", err)
+		return nil, fmt.Errorf("failed to parse ConnString: %w", err)
 	}
 	const appnameKey = `application_name`
 	params := cfg.ConnConfig.RuntimeParams
@@ -29,7 +29,7 @@ func Connect(ctx context.Context, connString string, applicationName string) (*p
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create ConnPool: %v", err)
+		return nil, fmt.Errorf("failed to create ConnPool: %w", err)
 	}
 
 	if err := prometheus.Register(poolstats.NewCollector(pool, applicationName)); err != nil {

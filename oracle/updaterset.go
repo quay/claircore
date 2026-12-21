@@ -13,7 +13,7 @@ func UpdaterSet(_ context.Context) (driver.UpdaterSet, error) {
 	for year, lim := 2007, time.Now().Year(); year <= lim; year++ {
 		u, err := NewUpdater(year)
 		if err != nil {
-			return us, fmt.Errorf("unable to create oracle updater: %v", err)
+			return us, fmt.Errorf("unable to create oracle updater: %w", err)
 		}
 		err = us.Add(u)
 		if err != nil {

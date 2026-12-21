@@ -74,7 +74,7 @@ func (s *IndexerStore) IndexFiles(ctx context.Context, files []claircore.File, l
 		start = time.Now()
 		err = tx.QueryRow(ctx, lookupLayerID, layer.Hash).Scan(&layerID)
 		if err != nil {
-			return fmt.Errorf("failed look up layer ID: %v", err)
+			return fmt.Errorf("failed look up layer ID: %w", err)
 		}
 		indexFilesCounter.WithLabelValues("lookup_layer").Add(1)
 		indexFilesDuration.WithLabelValues("lookup_layer").Observe(time.Since(start).Seconds())
@@ -82,7 +82,7 @@ func (s *IndexerStore) IndexFiles(ctx context.Context, files []claircore.File, l
 		start = time.Now()
 		err = tx.QueryRow(ctx, lookupScannerID, scnr.Name(), scnr.Version(), scnr.Kind()).Scan(&scannerID)
 		if err != nil {
-			return fmt.Errorf("failed look up scanner ID: %v", err)
+			return fmt.Errorf("failed look up scanner ID: %w", err)
 		}
 		indexFilesCounter.WithLabelValues("lookup_scanner").Add(1)
 		indexFilesDuration.WithLabelValues("lookup_scanner").Observe(time.Since(start).Seconds())

@@ -42,7 +42,7 @@ func NewLayerScanner(ctx context.Context, concurrent int, opts *Options) (*Layer
 
 	ps, ds, rs, fs, err := EcosystemsToScanners(ctx, opts.Ecosystems)
 	if err != nil {
-		return nil, fmt.Errorf("failed to extract scanners from ecosystems: %v", err)
+		return nil, fmt.Errorf("failed to extract scanners from ecosystems: %w", err)
 	}
 
 	return &LayerScanner{

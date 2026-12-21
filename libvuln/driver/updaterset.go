@@ -94,7 +94,7 @@ func (s *UpdaterSet) Updaters() []Updater {
 func (s *UpdaterSet) RegexFilter(regex string) error {
 	re, err := regexp.Compile(regex)
 	if err != nil {
-		return fmt.Errorf("regex failed to compile: %v", err)
+		return fmt.Errorf("regex failed to compile: %w", err)
 	}
 	for name, u := range s.set {
 		if !re.MatchString(u.Name()) {

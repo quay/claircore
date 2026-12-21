@@ -18,7 +18,7 @@ func UpdaterSet(_ context.Context) (driver.UpdaterSet, error) {
 	for _, release := range amazonReleases {
 		u, err := NewUpdater(release)
 		if err != nil {
-			return us, fmt.Errorf("failed to create updater: %v", err)
+			return us, fmt.Errorf("failed to create updater: %w", err)
 		}
 		err = us.Add(u)
 		if err != nil {

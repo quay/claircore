@@ -149,7 +149,7 @@ WHERE ROW ('vulnerability') = ALL (SELECT kind FROM update_operation WHERE ref =
 			Repo:    &claircore.Repository{},
 		}
 		if err := scanVulnerability(&v, rows); err != nil {
-			return nil, fmt.Errorf("failed to scan added vulnerability: %v", err)
+			return nil, fmt.Errorf("failed to scan added vulnerability: %w", err)
 		}
 		diff.Added = append(diff.Added, v)
 	}
@@ -175,7 +175,7 @@ WHERE ROW ('vulnerability') = ALL (SELECT kind FROM update_operation WHERE ref =
 			Repo:    &claircore.Repository{},
 		}
 		if err := scanVulnerability(&v, rows); err != nil {
-			return nil, fmt.Errorf("failed to scan removed vulnerability: %v", err)
+			return nil, fmt.Errorf("failed to scan removed vulnerability: %w", err)
 		}
 		diff.Removed = append(diff.Removed, v)
 	}

@@ -141,7 +141,7 @@ func (r *CachedRealizer) RealizeDescriptions(ctx context.Context, descs []clairc
 
 		f, err := os.Open(n)
 		if err != nil {
-			return nil, fmt.Errorf("unable to open %q: %v", n, err)
+			return nil, fmt.Errorf("unable to open %q: %w", n, err)
 		}
 		if err := out[i].Init(ctx, d, f); err != nil {
 			return nil, err

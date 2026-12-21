@@ -68,7 +68,7 @@ func (u *updater) Fetch(ctx context.Context, hint driver.Fingerprint) (io.ReadCl
 		return nil, hint, fmt.Errorf("alpine: unable to copy resp body to tempfile: %w", err)
 	}
 	if n, err := tf.Seek(0, io.SeekStart); err != nil || n != 0 {
-		return nil, hint, fmt.Errorf("alpine: unable to seek database to start: at %d, %v", n, err)
+		return nil, hint, fmt.Errorf("alpine: unable to seek database to start: at %d, %w", n, err)
 	}
 	slog.DebugContext(ctx, "decompressed and buffered database")
 
