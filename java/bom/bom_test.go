@@ -591,3 +591,97 @@ func TestNoProductCPE(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestMissingRootDependency(t *testing.T) {
+	ctx := test.Logging(t)
+	t.Run("RootProduct", func(t *testing.T) {
+		const doc = `{
+		  "bomFormat": "CycloneDX",
+		  "specVersion": "1.6",
+		  "metadata": {"component": {
+		    "type": "application",
+		    "name": "app",
+		    "bom-ref": "app",
+		    "cpe": "cpe:/a:redhat:example:1"
+		  }},
+		  "components": [
+		    {"type": "library", "bom-ref": "pkg:maven/a/b@1", "name": "b", "purl": "pkg:maven/a/b@1"}
+		  ],
+		  "dependencies": [{"ref": "pkg:maven/a/b@1"}]
+		}`
+		seq, err := LoadCDX(ctx, bytes.NewReader([]byte(doc)), cyclonedx.BOMFileFormatJSON)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []Package
+		for p, err := range seq {
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, p)
+		}
+		if len(got) != 1 {
+			t.Fatalf("packages: got %d, want 1", len(got))
+		}
+		want := cpe.MustUnbind("cpe:/a:redhat:example:1").String()
+		if len(got[0].CPEs) != 1 || got[0].CPEs[0].String() != want {
+			t.Fatalf("cpes: got %v, want %s", got[0].CPEs, want)
+		}
+	})
+
+	t.Run("FrameworkProduct", func(t *testing.T) {
+		const doc = `{
+		  "bomFormat": "CycloneDX",
+		  "specVersion": "1.6",
+		  "metadata": {"component": {"type": "application", "name": "app", "bom-ref": "app"}},
+		  "components": [
+		    {"type": "library", "bom-ref": "pkg:maven/a/b@1", "name": "b", "purl": "pkg:maven/a/b@1"},
+		    {
+		      "type": "framework",
+		      "scope": "excluded",
+		      "bom-ref": "fw",
+		      "name": "quarkus-bom",
+		      "cpe": "cpe:/a:redhat:quarkus:3",
+		      "purl": "pkg:maven/com.redhat.quarkus.platform/quarkus-bom@1?type=pom"
+		    }
+		  ],
+		  "dependencies": [
+		    {"ref": "fw", "provides": ["pkg:maven/a/b@1"]}
+		  ]
+		}`
+		seq, err := LoadCDX(ctx, bytes.NewReader([]byte(doc)), cyclonedx.BOMFileFormatJSON)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []Package
+		for p, err := range seq {
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, p)
+		}
+		if len(got) != 1 {
+			t.Fatalf("packages: got %d, want 1", len(got))
+		}
+		want := cpe.MustUnbind("cpe:/a:redhat:quarkus:3").String()
+		if len(got[0].CPEs) != 1 || got[0].CPEs[0].String() != want {
+			t.Fatalf("cpes: got %v, want %s", got[0].CPEs, want)
+		}
+	})
+
+	t.Run("NoProduct", func(t *testing.T) {
+		const doc = `{
+		  "bomFormat": "CycloneDX",
+		  "specVersion": "1.6",
+		  "metadata": {"component": {"type": "application", "name": "app", "bom-ref": "app"}},
+		  "components": [
+		    {"type": "library", "bom-ref": "pkg:maven/a/b@1", "name": "b", "purl": "pkg:maven/a/b@1"}
+		  ],
+		  "dependencies": [{"ref": "pkg:maven/a/b@1"}]
+		}`
+		seq, err := LoadCDX(ctx, bytes.NewReader([]byte(doc)), cyclonedx.BOMFileFormatJSON)
+		if seq != nil || !errors.Is(err, ErrNoProduct) {
+			t.Fatalf("seq=%v err=%v", seq != nil, err)
+		}
+	})
+}
