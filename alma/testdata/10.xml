@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Trimmed from https://security.almalinux.org/oval/org.almalinux.alsa-10.xml -->
+<oval_definitions>
+  <definitions>
+    <definition id="oval:org.almalinux.alsa:def:20257500" class="patch">
+      <metadata>
+        <title>ALSA-2025:7500: perl security update (Important)</title>
+        <reference ref_id="CVE-2024-56406" source="CVE" ref_url="https://access.redhat.com/security/cve/CVE-2024-56406"/>
+        <reference ref_id="RHSA-2025:7500" source="RHSA" ref_url="https://access.redhat.com/errata/RHSA-2025:7500"/>
+        <reference ref_id="ALSA-2025:7500" source="ALSA" ref_url="https://errata.almalinux.org/10/ALSA-2025-7500.html"/>
+        <advisory>
+          <severity>Important</severity>
+          <issued date="2025-05-13"/>
+        </advisory>
+      </metadata>
+      <criteria operator="AND">
+        <criterion test_ref="perl-evr" comment="perl is earlier than 4:5.40.2-512.1.el10_0"/>
+        <criterion test_ref="perl-key" comment="perl is signed with AlmaLinux OS 10 key (dee5c11cc2a1e572)"/>
+      </criteria>
+    </definition>
+  </definitions>
+  <tests>
+    <rpminfo_test id="perl-evr" check="at least one"><object object_ref="perl"/><state state_ref="evr"/></rpminfo_test>
+    <rpminfo_test id="perl-key" check="at least one"><object object_ref="perl"/><state state_ref="key"/></rpminfo_test>
+  </tests>
+  <objects>
+    <rpminfo_object id="perl"><name>perl</name></rpminfo_object>
+  </objects>
+  <states>
+    <rpminfo_state id="evr">
+      <arch operation="pattern match">s390x|ppc64le|aarch64|x86_64_v2|x86_64</arch>
+      <evr operation="less than">4:5.40.2-512.1.el10_0</evr>
+    </rpminfo_state>
+    <rpminfo_state id="key"><signature_keyid operation="equals">dee5c11cc2a1e572</signature_keyid></rpminfo_state>
+  </states>
+</oval_definitions>
