@@ -20,7 +20,13 @@ func init() {
 		`(?:` +
 		`(?:(?P<epoch>[0-9]+)!)?` + // epoch
 		`(?P<release>[0-9]+(?:\.[0-9]+)*)` + // release segment
-		`(?P<pre>[-_\.]?(?P<pre_l>(a|b|c|rc|alpha|beta|pre|preview))[-_\.]?(?P<pre_n>[0-9]+)?)?` + // pre release
+		// The PEP lists the pre-release labels shortest first, which works
+		// there because "versioning" anchors the whole pattern and retries the
+		// longer spellings when a short one leaves the rest of the string
+		// unmatched. This pattern is not anchored, so the labels are ordered
+		// longest first instead: with "a" before "alpha", "1.0alpha1" would
+		// match as "1.0a" and lose the "1".
+		`(?P<pre>[-_\.]?(?P<pre_l>(alpha|beta|preview|pre|rc|a|b|c))[-_\.]?(?P<pre_n>[0-9]+)?)?` + // pre release
 		`(?P<post>(?:-(?P<post_n1>[0-9]+))|(?:[-_\.]?(?P<post_l>post|rev|r)[-_\.]?(?P<post_n2>[0-9]+)?))?` + // post release
 		`(?P<dev>[-_\.]?(?P<dev_l>dev)[-_\.]?(?P<dev_n>[0-9]+)?)?` + // dev release
 		`)` +
