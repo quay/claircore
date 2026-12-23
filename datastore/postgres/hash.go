@@ -53,6 +53,8 @@ func doHash[H hash.Hash](h H, v *claircore.Vulnerability) {
 		writeString(h, l)
 		writeString(h, u)
 	}
+	writeString(h, "\x00")
+	writeString(h, v.NormalizedSeverity.String())
 }
 
 // WriteString is effectively [io.WriteString], except with an extra hack to
