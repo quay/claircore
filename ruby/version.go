@@ -7,6 +7,9 @@ import (
 )
 
 var (
+	// Segments are runs of digits or letters, so "beta10" is "beta" and "10".
+	segmentPattern = regexp.MustCompile(`[0-9]+|[a-zA-Z]+`)
+
 	anchoredVersion = regexp.MustCompile(`^\s*([0-9]+(\.[0-9a-zA-Z]+)*(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)?\s*$`)
 
 	errInvalidVersion = errors.New("invalid gem version")
@@ -105,13 +108,9 @@ func canonicalize(v string) []Segment {
 
 func partitionSegments(v string) ([]Segment, bool) {
 	var prerelease bool
-	splitVersion := strings.Split(v, ".")
+	splitVersion := segmentPattern.FindAllString(v, -1)
 	segs := make([]Segment, 0, len(splitVersion))
 	for _, s := range splitVersion {
-		if s == "" {
-			continue
-		}
-
 		if onlyDigits(s) {
 			segs = append(segs, numericSegment(s))
 			continue
