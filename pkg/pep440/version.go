@@ -84,10 +84,12 @@ func (v *Version) Version() (c claircore.Version) {
 	c.V[preN] = int32(v.Pre.N)
 	c.V[post] = int32(v.Post)
 	if v.Dev != 0 {
+		const minInt = -int32((^uint32(0))>>1) - 1
 		if v.Post != 0 || c.V[preL] != 0 {
-			c.V[dev] = -int32(v.Dev)
+			// Offset from the minimum so that later dev releases sort higher,
+			// but all of them sort lower than the release itself.
+			c.V[dev] = minInt + int32(v.Dev)
 		} else {
-			const minInt = -int32((^uint32(0))>>1) - 1
 			c.V[preL] = minInt + int32(v.Dev)
 		}
 	}
