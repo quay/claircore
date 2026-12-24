@@ -161,6 +161,16 @@ func TestOrdering(t *testing.T) {
 			Want: []string{"0.9", "1.0.dev1", "1.0.dev2", "1.0.dev3", "1.0.dev4", "1.0rc1", "1.0rc2", "1.0", "1.0.post1", "1.1.dev1"},
 		},
 		{
+			Name: "PreDev",
+			In:   []string{"0.5.0b3", "0.5.0b3.dev91", "0.5.0b3.dev100", "0.5.0b2", "0.5.0b3.dev89"},
+			Want: []string{"0.5.0b2", "0.5.0b3.dev89", "0.5.0b3.dev91", "0.5.0b3.dev100", "0.5.0b3"},
+		},
+		{
+			Name: "PostDev",
+			In:   []string{"1.0.post2", "1.0.post2.dev10", "1.0.post1", "1.0.post2.dev9", "1.0a1.post1.dev2", "1.0a1.post1.dev1"},
+			Want: []string{"1.0a1.post1.dev1", "1.0a1.post1.dev2", "1.0.post1", "1.0.post2.dev9", "1.0.post2.dev10", "1.0.post2"},
+		},
+		{
 			Name: "Date",
 			In:   []string{"2013.2", "2013.1", "2012.3", "2012.2", "2012.15", "2012.1"},
 			Want: []string{"2012.1", "2012.2", "2012.3", "2012.15", "2013.1", "2013.2"},
