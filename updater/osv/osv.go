@@ -18,6 +18,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unique"
 
@@ -56,7 +57,13 @@ type Factory struct {
 	// If populated, only extant entries are allowed. If not populated,
 	// everything is allowed. It uses a bool to make a conditional simpler later.
 	allow map[string]bool
-	etag  string
+
+	// Mu guards the entire struct.
+	mu sync.Mutex
+	// Etag and cur are the validator and resulting updaters of the last
+	// successfully processed "ecosystems.txt" response.
+	etag string
+	cur  []updater
 }
 
 // FactoryConfig is the configuration that this updater accepts.
@@ -79,6 +86,10 @@ type FactoryConfig struct {
 func (f *Factory) Configure(ctx context.Context, cf driver.ConfigUnmarshaler, c *http.Client) error {
 	var err error
 
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// The previous result may not be valid for the new configuration.
+	f.etag, f.cur = "", nil
 	f.c = c
 	f.root, err = url.Parse(DefaultURL)
 	if err != nil {
@@ -108,6 +119,8 @@ func (f *Factory) Configure(ctx context.Context, cf driver.ConfigUnmarshaler, c 
 
 func (f *Factory) UpdaterSet(ctx context.Context) (s driver.UpdaterSet, err error) {
 	s = driver.NewUpdaterSet()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.root == nil || f.c == nil {
 		return s, errors.New("osv: factory not configured") // Purposely return an unhandleable error.
 	}
@@ -142,6 +155,7 @@ func (f *Factory) UpdaterSet(ctx context.Context) (s driver.UpdaterSet, err erro
 	// there.
 	switch res.StatusCode {
 	case http.StatusOK:
+		var cur []updater
 		scr := bufio.NewScanner(res.Body)
 		for scr.Scan() {
 			k := scr.Text()
@@ -169,11 +183,19 @@ func (f *Factory) UpdaterSet(ctx context.Context) (s driver.UpdaterSet, err erro
 					"ecosystem", e)
 				continue
 			}
+			cur = append(cur, *up)
 		}
-		err = scr.Err()
-		f.etag = res.Header.Get("etag")
+		// Only remember complete responses.
+		if err = scr.Err(); err == nil {
+			f.etag, f.cur = res.Header.Get("etag"), cur
+		}
 	case http.StatusNotModified:
-		return s, nil
+		// Hand out copies, because callers may reconfigure the updaters.
+		for _, up := range f.cur {
+			if err = s.Add(&up); err != nil {
+				break
+			}
+		}
 	default:
 		var buf bytes.Buffer
 		buf.ReadFrom(io.LimitReader(res.Body, 256))

@@ -15,7 +15,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unique"
 
@@ -62,6 +65,153 @@ func TestFetch(t *testing.T) {
 		}
 
 	}
+}
+
+// EcosystemsStub serves an "ecosystems.txt" with support for conditional
+// requests. It's also an [http.RoundTripper] that counts unclosed bodies.
+type ecosystemsStub struct {
+	list     string
+	etag     string
+	truncate bool
+
+	status int // Status of the last response.
+	next   http.RoundTripper
+	open   atomic.Int64
+}
+
+func (e *ecosystemsStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("etag", e.etag)
+	e.status = http.StatusOK
+	if r.Header.Get("if-none-match") == e.etag {
+		e.status = http.StatusNotModified
+		w.WriteHeader(e.status)
+		return
+	}
+	if e.truncate {
+		w.Header().Set("content-length", strconv.Itoa(len(e.list)+1))
+	}
+	io.WriteString(w, e.list)
+}
+
+func (e *ecosystemsStub) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := e.next.RoundTrip(r)
+	if err != nil {
+		return nil, err
+	}
+	e.open.Add(1)
+	res.Body = &countedBody{ReadCloser: res.Body, open: &e.open}
+	return res, nil
+}
+
+type countedBody struct {
+	io.ReadCloser
+	open *atomic.Int64
+}
+
+func (b *countedBody) Close() error {
+	b.open.Add(-1)
+	return b.ReadCloser.Close()
+}
+
+func TestUpdaterSetNotModified(t *testing.T) {
+	setup := func(t *testing.T) (*Factory, *ecosystemsStub, func(allow ...string)) {
+		stub := &ecosystemsStub{list: "Go\nnpm\nPyPI\n", etag: `"1"`}
+		srv := httptest.NewServer(stub)
+		t.Cleanup(srv.Close)
+		stub.next = srv.Client().Transport
+		f := new(Factory)
+		configure := func(allow ...string) {
+			t.Helper()
+			cfgFunc := func(v any) error {
+				cfg := v.(*FactoryConfig)
+				cfg.URL = srv.URL
+				cfg.Allowlist = allow
+				return nil
+			}
+			if err := f.Configure(test.Logging(t), cfgFunc, &http.Client{Transport: stub}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return f, stub, configure
+	}
+	// Check calls UpdaterSet and reports the returned set.
+	check := func(t *testing.T, f *Factory, stub *ecosystemsStub, status int, want ...string) driver.UpdaterSet {
+		t.Helper()
+		s, err := f.UpdaterSet(test.Logging(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := stub.status, status; got != want {
+			t.Errorf("unexpected response status: got: %d, want: %d", got, want)
+		}
+		if n := stub.open.Load(); n != 0 {
+			t.Errorf("found %d unclosed response bodies", n)
+		}
+		var got []string
+		for _, u := range s.Updaters() {
+			got = append(got, u.Name())
+		}
+		slices.Sort(got)
+		if !cmp.Equal(got, want) {
+			t.Fatal(cmp.Diff(got, want))
+		}
+		return s
+	}
+
+	t.Run("Unchanged", func(t *testing.T) {
+		f, stub, configure := setup(t)
+		configure("go", "npm")
+		check(t, f, stub, http.StatusOK, "osv/go", "osv/npm")
+		check(t, f, stub, http.StatusNotModified, "osv/go", "osv/npm")
+		check(t, f, stub, http.StatusNotModified, "osv/go", "osv/npm")
+	})
+	t.Run("Changed", func(t *testing.T) {
+		f, stub, configure := setup(t)
+		configure()
+		check(t, f, stub, http.StatusOK, "osv/go", "osv/npm", "osv/pypi")
+		stub.list, stub.etag = "Go\nMaven\n", `"2"`
+		check(t, f, stub, http.StatusOK, "osv/go", "osv/maven")
+		check(t, f, stub, http.StatusNotModified, "osv/go", "osv/maven")
+	})
+	t.Run("Truncated", func(t *testing.T) {
+		f, stub, configure := setup(t)
+		configure()
+		stub.truncate = true
+		if _, err := f.UpdaterSet(test.Logging(t)); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("unexpected error: got: %v, want: %v", err, io.ErrUnexpectedEOF)
+		}
+		stub.truncate = false
+		check(t, f, stub, http.StatusOK, "osv/go", "osv/npm", "osv/pypi")
+	})
+	t.Run("Reconfigured", func(t *testing.T) {
+		f, stub, configure := setup(t)
+		configure("go")
+		check(t, f, stub, http.StatusOK, "osv/go")
+		configure("npm")
+		check(t, f, stub, http.StatusOK, "osv/npm")
+	})
+	t.Run("Modified", func(t *testing.T) {
+		// Changes to a returned set must not show up in later ones.
+		f, stub, configure := setup(t)
+		configure("go")
+		for _, status := range []int{http.StatusOK, http.StatusNotModified, http.StatusNotModified} {
+			s := check(t, f, stub, status, "osv/go")
+			u := s.Updaters()[0].(*updater)
+			if got, want := u.uri.String(), f.root.JoinPath("Go", "all.zip").String(); got != want {
+				t.Errorf("unexpected updater URL: got: %q, want: %q", got, want)
+			}
+			cfgFunc := func(v any) error {
+				v.(*UpdaterConfig).URL = "http://example.com/"
+				return nil
+			}
+			if err := u.Configure(test.Logging(t), cfgFunc, new(http.Client)); err != nil {
+				t.Error(err)
+			}
+			if err := s.RegexFilter("^$"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 }
 
 type apiStub struct {
