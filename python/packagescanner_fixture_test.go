@@ -346,7 +346,7 @@ var scanTable = []test.ScannerTestcase{
 				NormalizedVersion: claircore.Version{Kind: "pep440", V: [10]int32{0, 3, 0, 4, 0, 0, 0, 0, 0, 0}},
 			},
 			{
-				Name:              "discord.py",
+				Name:              "discord-py",
 				Version:           "1.2.5",
 				Kind:              types.BinaryPackage,
 				PackageDB:         "python:usr/local/lib/python3.7/site-packages",

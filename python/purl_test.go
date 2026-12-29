@@ -135,6 +135,22 @@ func TestGeneratePURL(t *testing.T) {
 	}
 }
 
+func TestParsePURLName(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p, err := packageurl.FromString("pkg:pypi/pdfminer.six@20250506")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParsePURL(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := got[0].Package.Name, "pdfminer-six"; got != want {
+		t.Errorf("got: %q, want: %q", got, want)
+	}
+}
+
 var purlCmp = cmp.Options{
 	// Ignore fields not relevant to PURL round-trip for Python.
 	cmpopts.IgnoreFields(claircore.Package{}, "PackageDB", "Filepath"),

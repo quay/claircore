@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime/trace"
 	"strings"
 
@@ -47,7 +48,7 @@ type Scanner struct{}
 func (*Scanner) Name() string { return "python" }
 
 // Version implements scanner.VersionedScanner.
-func (*Scanner) Version() string { return "5" }
+func (*Scanner) Version() string { return "6" }
 
 // Kind implements scanner.VersionedScanner.
 func (*Scanner) Kind() string { return "package" }
@@ -109,7 +110,7 @@ func (ps *Scanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*clairco
 			pkgDB = filepath.Join(n, "..")
 		}
 		ret = append(ret, &claircore.Package{
-			Name:              strings.ToLower(hdr.Get("Name")),
+			Name:              normalizeName(hdr.Get("Name")),
 			Version:           v.String(),
 			PackageDB:         "python:" + pkgDB,
 			Filepath:          n,
@@ -121,6 +122,19 @@ func (ps *Scanner) Scan(ctx context.Context, layer *claircore.Layer) ([]*clairco
 		})
 	}
 	return ret, nil
+}
+
+var nameSeparators = regexp.MustCompile(`[-_.]+`)
+
+// NormalizeName returns the normalized form of a project name, as defined by the
+// [name normalization] specification.
+//
+// The OSV database only uses normalized names for PyPI packages, so names need
+// to be in this form to match.
+//
+// [name normalization]: https://packaging.python.org/en/latest/specifications/name-normalization/
+func normalizeName(n string) string {
+	return strings.ToLower(nameSeparators.ReplaceAllLiteralString(n, "-"))
 }
 
 // DefaultRepository implements [indexer.DefaultRepoScanner]
