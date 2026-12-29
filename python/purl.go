@@ -36,7 +36,7 @@ func ParsePURL(ctx context.Context, purl packageurl.PackageURL) ([]*claircore.In
 	return []*claircore.IndexRecord{
 		{
 			Package: &claircore.Package{
-				Name:              purl.Name,
+				Name:              normalizeName(purl.Name),
 				Version:           v.String(),
 				NormalizedVersion: v.Version(),
 				Kind:              types.BinaryPackage,
