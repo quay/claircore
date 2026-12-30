@@ -111,7 +111,8 @@ func (f *Fetcher) Fetch(ctx context.Context, hint driver.Fingerprint) (io.ReadCl
 	req := http.Request{
 		Method: http.MethodGet,
 		Header: http.Header{
-			"User-Agent": {"claircore/pkg/ovalutil.Fetcher"},
+			// Oracle's server answers 403 to a User-Agent that contains "Fetcher".
+			"User-Agent": {"claircore/pkg/ovalutil"},
 		},
 		URL:        f.URL,
 		Proto:      "HTTP/1.1",
